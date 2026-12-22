@@ -1,16 +1,40 @@
 'use strict';
 const revision=self.location.search;
-importScripts(...['flight','training','shaders','geometry','world','cockpit','chunks','stream','visibility','timing','render']
+importScripts(...['flight','training','shaders','geometry','world','cockpit','chunks','stream','visibility','timing','race-loop','render']
   .map(name=>name+'.js'+revision));
 const courses=new Map([['race',Rush.raceCourse]]);
 for(const {segments} of Object.values(Rush.drills))for(const course of segments)
   courses.set(course.kind+'/'+course.index,course);
-let renderer,frames=0;
+let renderer,frames=0,flight=null,ticket=null;
+const canDrive=typeof self.requestAnimationFrame==='function';
+function halt(){
+  if(ticket!==null)self.cancelAnimationFrame(ticket);
+  ticket=null;flight=null;
+}
+function animate(ts){
+  ticket=null;
+  try{
+    if(flight?.tick(performance.timeOrigin+ts))ticket=self.requestAnimationFrame(animate);
+  }catch(e){
+    halt();console.error(e);self.postMessage({failure:true});
+  }
+}
 self.onmessage=({data})=>{
   try{
     if(data.surface){
       renderer=new Rush.Renderer(data.surface,data.size);
       data.surface.addEventListener('webglcontextlost',()=>self.postMessage({failure:true}));
+      return;
+    }
+    if(data.action==='stop'){halt();return;}
+    if(data.action==='start'){
+      halt();
+      flight=new Rush.RaceLoop(renderer,data,reply=>self.postMessage(reply));
+      ticket=self.requestAnimationFrame(animate);
+      return;
+    }
+    if(data.action==='control'){
+      if(data.id===flight?.id)flight.control(data);
       return;
     }
     const {pose,course,preview,generation,size,level}=data;
@@ -25,7 +49,7 @@ self.onmessage=({data})=>{
     const cache=renderer.cache;
     let warming=cache.inFlight.size>0||cache.prepared.size>0;
     if(!warming)for(const key of cache.wanted.keys())if(!cache.cached.has(key)){warming=true;break;}
-    const reply={generation,preview,ready,warming,drawn:!!(ready&&pose)};
+    const reply={generation,preview,canDrive,ready,warming,drawn:!!(ready&&pose)};
     if(frames++%24===0)reply.gpu=renderer.timer.report();
     self.postMessage(reply);
   }catch(e){

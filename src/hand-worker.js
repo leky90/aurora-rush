@@ -4,15 +4,20 @@ importScripts('flight.js'+self.location.search,'hand.js'+self.location.search);
 const pair=new Rush.HandPair();
 let context;
 self.onmessage=({data})=>{
-  if(data.background){pair.background(data.background);return;}
+  if(data.background){
+    pair.background(data.background);
+    // Finish allocating the canvas before accepting a time-sensitive frame.
+    if(typeof OffscreenCanvas!=='undefined'){
+      context=new OffscreenCanvas(160,120).getContext('2d',{willReadFrequently:true});
+      context?.setTransform(-1,0,0,1,160,0);
+    }
+    self.postMessage({ready:true,native:!!context});
+    return;
+  }
   const {frame,home}=data;
   let pixels=data.pixels;
   if(frame){
     try{
-      if(!context){
-        context=new OffscreenCanvas(160,120).getContext('2d',{willReadFrequently:true});
-        context.setTransform(-1,0,0,1,160,0);
-      }
       const width=frame.displayWidth,height=frame.displayHeight;
       const w=Math.min(width,height*4/3),h=w*.75;
       context.drawImage(frame,(width-w)*.5,(height-h)*.5,w,h,0,0,160,120);

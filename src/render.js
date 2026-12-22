@@ -396,11 +396,8 @@
     drawScene(mirror) {
       const gl=this.gl;
       this.vars.mirror=mirror;
-      gl.clear(gl.DEPTH_BUFFER_BIT);
-      gl.disable(gl.DEPTH_TEST);
-      if(this.deep){
-        gl.clearColor(.045,.104,.18,1);gl.clear(gl.COLOR_BUFFER_BIT);
-      }else this.quad('sky');
+      gl.clearColor(.045,.104,.18,1);
+      gl.clear(gl.DEPTH_BUFFER_BIT|gl.COLOR_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
       this.use('mesh',{origin:[0,0,0],model:ident});
       const planes=R.viewPlanes(this.vars,mirror);
@@ -424,6 +421,14 @@
         gl.uniform3fv(locations.origin,origin);
         gl.uniformMatrix3fv(locations.model,false,model);
         this.draw(this.fleet[id+1]);
+      }
+      if(mirror>0)this.quad('water',{reflectionMap:this.reflect.tex,
+        reflectionRegion:this.reflect.region,viewport:[this.main.vw,this.main.vh]});
+      if(!this.deep){
+        // Only shade clouds and the satellite where geometry left depth 1.
+        gl.depthFunc(gl.LEQUAL);gl.depthMask(false);
+        this.quad('sky');
+        gl.depthFunc(gl.LESS);gl.depthMask(true);
       }
     }
     cabin(race,aspect){
@@ -509,7 +514,6 @@
       this.timer.end('reflection');
       this.timer.begin('scene');
       this.target(this.main);this.drawScene(1);
-      this.quad('water',{reflectionMap:this.reflect.tex,reflectionRegion:this.reflect.region});
       this.timer.end('scene');
       this.timer.begin('effects');
       this.effects(race,time,speed*motion,demo);

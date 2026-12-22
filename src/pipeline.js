@@ -14,8 +14,8 @@
     return pose;
   }
 
-  // Transfer a render-only snapshot. The camera stream, hand data and scoring
-  // state stay out of this channel. Never queue a chain of obsolete frames.
+  // Practice and tracked-hand flights send render-only poses. Manual races
+  // transfer physics ownership. Neither path sends camera or landmark data.
   class RenderThread {
     constructor(canvas,onFailure){
       this.canvas=canvas;
@@ -25,7 +25,7 @@
       this.completed=0;this.counted=0;
       this.ship={rivals:[]};
       this.busy=false;
-      this.generation=0;
+      this.generation=0;this.session=0;this.flight=null;
       this.completedStats=new R.FrameStats();
       this.worker=new Worker(url);
       this.fail=()=>{
@@ -36,9 +36,21 @@
       this.worker.onmessageerror=this.worker.onerror=this.fail;
       this.worker.onmessage=({data})=>{
         if(!this.worker)return;
-        this.busy=false;
         if(data.failure){this.fail();return;}
+        if(data.flight!==undefined){
+          if(this.flight&&this.session===data.flight&&!document.hidden){
+            this.heard=performance.now();
+            this.budget.index=data.level;
+            this.timer.ms.total=data.gpu;
+            for(const dt of data.intervals)this.completedStats.push(dt);
+            this.completed+=data.intervals.length;
+            this.flight.receive(data);
+          }
+          return;
+        }
+        this.busy=false;
         if(data.generation!==this.generation)return;
+        this.canDrive=data.canDrive;
         this.terrainReady=data.ready;
         this.warming=data.warming||this.preview!==data.preview;
         if(data.gpu)this.timer.ms=data.gpu;
@@ -55,6 +67,34 @@
       }catch(e){this.worker.terminate();throw e;}
     }
     get level(){return this.budget.level;}
+    stopFlight(){
+      if(!this.flight)return;
+      this.worker?.postMessage({action:'stop'});
+      this.flight=null;this.previous=0;this.counted=this.completed;
+    }
+    drive(race,input,clock,calm,pov,receive){
+      if(!this.canDrive||!this.worker||race.training||race.done)return false;
+      const now=performance.now();
+      if(this.flight&&now-this.heard>4000){
+        this.fail();return false;
+      }
+      const {dx,dy,aim,brake,thrust,roll}=input;
+      const held=this.flight,prior=held?.input;
+      if(held&&!this.size&&now-held.sent<48&&calm===held.calm&&pov===held.pov&&
+          prior.dx===dx&&prior.dy===dy&&prior.aim?.x===aim?.x&&prior.aim?.y===aim?.y&&
+          prior.brake===brake&&prior.thrust===thrust&&prior.roll===roll)return true;
+      const packet={action:held?'control':'start',input:{dx,dy,aim,brake,thrust,roll},
+        stamp:performance.timeOrigin+now,calm,pov,size:this.size};
+      if(!held){
+        this.session++;this.heard=now;this.pose=null;
+        packet.clock=clock;packet.state=R.raceState(race);
+        packet.quality=this.budget.mode;packet.level=this.budget.index;
+      }
+      packet.id=this.session;
+      this.flight={input:packet.input,sent:now,calm,pov,receive};
+      this.worker.postMessage(packet);this.size=null;
+      return true;
+    }
     resize(){
       this.size=[this.canvas.clientWidth||innerWidth,this.canvas.clientHeight||innerHeight,devicePixelRatio||1];
     }
@@ -65,7 +105,7 @@
     prepare(z,course,preview=null){
       const id=key(course),warm=key(preview);
       if(this.course!==id||Math.abs(this.z-z)>R.CHUNK){
-        this.course=id;this.generation++;this.terrainReady=false;
+        this.stopFlight();this.course=id;this.generation++;this.terrainReady=false;
         this.pose=null;this.resetTiming();
       }
       if(this.preview!==warm)this.warming=true;
@@ -76,7 +116,7 @@
       this.pose={ship:copyShip(race,this.ship),time,demo,calm,pov};
     }
     flush(racing,now){
-      if(!this.worker)return;
+      if(!this.worker||this.flight)return;
       // Count at most one acknowledged render per presentation callback.
       if(!racing)this.previous=0;
       if(this.completed!==this.counted){

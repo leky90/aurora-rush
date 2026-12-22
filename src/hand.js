@@ -324,6 +324,7 @@
     endWorker(){
       this.worker?.terminate();
       this.worker=null;
+      this.starting=null;
       this.pending=null;
     }
     takeBackground(){
@@ -333,9 +334,16 @@
       if(url&&typeof Worker!=='undefined'&&url.protocol!=='file:'){
         try{
           const worker=this.worker=new Worker(new URL('hand-worker.js'+url.search,url));
+          this.starting=performance.now();
           this.nativeFrames=typeof VideoFrame!=='undefined'&&typeof OffscreenCanvas!=='undefined';
           worker.onmessage=({data})=>{
-            if(this.worker!==worker||!this.pending)return;
+            if(this.worker!==worker)return;
+            if(data.ready){
+              this.nativeFrames=this.nativeFrames&&data.native;
+              this.starting=null;
+              return;
+            }
+            if(!this.pending)return;
             const {at,tick}=this.pending;
             this.pending=null;
             if(this.stalled||performance.now()-tick>300||!this.live()){
@@ -365,6 +373,12 @@
     update(now){
       if(!this.bg)return;
       const v=this.video,tick=performance.now();
+      // Worker import time is not frame age. A delayed startup can use the
+      // local fallback but the 300 ms freshness limit for live input stays.
+      if(this.starting!==null){
+        if(tick-this.starting<3500)return;
+        this.endWorker();
+      }
       const stamp=v.getVideoPlaybackQuality?.().totalVideoFrames||v.currentTime;
       if(stamp!==this.frameStamp){this.frameStamp=stamp;this.frameAt=tick;}
       if(!this.live()||tick-this.frameAt>300||this.pending&&tick-this.pending.tick>300){

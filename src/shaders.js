@@ -274,10 +274,22 @@ void main(){
   c+=vec3(.133,.078,.042)*scatter*smoothstep(4.,180.,dist)*(1.-localTunnel);
   frag=vec4(c,1.);
 }`;
+  // Project an actual plane. Hardware interpolates its depth for each
+  // MSAA sample, allowing fragments behind rock and hulls to be rejected.
+  const waterV = `#version 300 es
+precision highp float;
+${camera}
+out vec3 delta;
+void main(){
+  vec2 corner=vec2(float(gl_VertexID==1),float(gl_VertexID==2))*4.-1.;
+  delta=vec3(corner.x*1200.,-eye.y,corner.y*1200.);
+  gl_Position=clipPos(vec3(dot(delta,right)*aspect.x,dot(delta,up)*aspect.y,dot(delta,ahead)));
+}`;
   const water = `#version 300 es
 precision highp float;
 ${camera}
-in vec2 uv;
+in vec3 delta;
+uniform vec2 viewport;
 ${shadows}
 uniform sampler2D reflectionMap;
 uniform vec2 reflectionRegion;
@@ -285,14 +297,11 @@ ${regionSampling}
 uniform vec3 ship;
 out vec4 frag;
 void main(){
-  vec2 ndc=((uv-jitter)*2.-1.)/aspect;
-  vec3 ray=normalize(ahead+ndc.x*right+ndc.y*up);
-  if(ray.y>-.003) discard;
-  float dist=-eye.y/ray.y;
-  if(dist>1180.) discard;
-  vec3 p=eye+ray*dist;
-  vec4 screen=clipPos(project(p));
-  gl_FragDepth=.5*(screen.z/screen.w+1.);
+  vec2 uv=gl_FragCoord.xy/viewport;
+  float dist=length(delta);
+  if(dist>1180.||delta.y>-.003*dist)discard;
+  vec3 ray=delta/dist;
+  vec3 p=eye+delta;
   vec2 a=p.xz*vec2(.55,1.65);
   a.y+=time*1.15;
   float chop=noise(a)*.44+noise(a*2.79-time*.55)*.18+noise(.45*a)*.38;
@@ -414,7 +423,8 @@ void main(){
   float r=length(offset);
   float edge=smoothstep(.22,.72,r);
   vec2 drift=offset*(.018+.076*turbo)*speed*edge;
-  vec3 base=sceneColor(uv).rgb;
+  vec3 original=sceneColor(uv).rgb;
+  vec3 base=original;
   if(antialias>.5){
     vec2 stepSize=1./(region*vec2(textureSize(frame,0)));
     vec3 nw=sceneColor(uv-stepSize*.55).rgb;
@@ -453,10 +463,16 @@ void main(){
     }
   }
   vec3 c=base*.52;
-  for(int i=1;i<=6;i++) c+=sceneColor(uv-drift*float(i)/6.).rgb*.08;
-  vec2 ca=offset*edge*(.0014+.004*turbo);
-  c.r=mix(c.r,sceneColor(uv+ca).r,.48);
-  c.b=mix(c.b,sceneColor(uv-ca).b,.42);
+  // All eight chromatic and motion taps coincide in the sharp centre.
+  if(edge==0.){
+    c+=original*.48;
+    c.rb=mix(c.rb,original.rb,vec2(.48,.42));
+  }else{
+    for(int i=1;i<=6;i++) c+=sceneColor(uv-drift*float(i)/6.).rgb*.08;
+    vec2 ca=offset*edge*(.0014+.004*turbo);
+    c.r=mix(c.r,sceneColor(uv+ca).r,.48);
+    c.b=mix(c.b,sceneColor(uv-ca).b,.42);
+  }
   vec3 glow=texture(bloomMap,viewportUV(uv,bloomRegion,1./vec2(textureSize(bloomMap,0)))).rgb;
   c+=glow*(.153+turbo*.085);
   c=(c-.39)*1.096+.394;
@@ -467,5 +483,5 @@ void main(){
   float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))+time*.02));
   frag=vec4(c+(grain-.5)*.013,1.);
 }`;
-  R.shaders = {shadow:[shadowV,shadowF],sky:[quad,sky], mesh:[vertex,surface], water:[quad,water], glow:[glowV,glowF], streak:[streakV,glowF], bloom:[quad,bloom], post:[quad,post]};
+  R.shaders = {shadow:[shadowV,shadowF],sky:[quad,sky], mesh:[vertex,surface], water:[waterV,water], glow:[glowV,glowF], streak:[streakV,glowF], bloom:[quad,bloom], post:[quad,post]};
 })(Rush);

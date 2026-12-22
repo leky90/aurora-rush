@@ -41,6 +41,7 @@
     keys.clear();drag=null;boostPointer=null;rollPointer=null;brakeTouch=0;
   }
   function change(next){
+    renderer?.stopFlight?.();
     if(mode!=='count'||next!=='race')clearControls();
     mode=next;body.dataset.mode=mode;
     body.classList.toggle('training',race.training);
@@ -78,6 +79,10 @@
     clearControls();
   }
   function show(next,title){
+    if(renderer?.flight){
+      renderer.stopFlight();
+      simulation.reset(race);
+    }
     spreadSince=null;clearControls();page=next;setText('panelTitle',title);
     for(const section of panel.querySelectorAll('[data-page]'))section.hidden=section.dataset.page!==next;
     $('closeBtn').hidden=next==='finish'||next==='summary';
@@ -297,6 +302,10 @@
   }
   function alignHands(now){
     hand.update(now);
+    if(hand.starting!==null){
+      setText('alignmentStatus','Đang chuẩn bị nhận diện hai tay…');
+      return;
+    }
     const [left,right]=hand.points;
     $('targetLeft').classList.toggle('locked',!!left);
     $('targetRight').classList.toggle('locked',!!right);
@@ -409,8 +418,13 @@
     if(e.code==='KeyC')toggleCamera();
     if(e.code==='KeyH')camera();
     if(e.code==='Escape'||e.code==='KeyP')pause();
+    forwardKeys();
   });
-  window.addEventListener('keyup',e=>keys.delete(e.code));
+  function forwardKeys(){
+    if(renderer?.flight&&!panel.open&&!requiresHands&&!hand.active&&!document.hidden)
+      renderer.drive(race,controls(),clock,calm,cockpit,receiveFlight);
+  }
+  window.addEventListener('keyup',e=>{keys.delete(e.code);forwardKeys();});
   window.addEventListener('blur',()=>{clearControls();if(!document.hidden)pause();});
   function privacyStop(){
     if(page==='camera')close();
@@ -631,6 +645,12 @@
     $('holdResume').disabled=!ready;
     return true;
   }
+  let freshInstruments=true;
+  function receiveFlight({state,events,clock:renderTime}){
+    freshInstruments=true;
+    Object.assign(race,state);clock=renderTime;
+    for(const [name,side] of events)event(name,side);
+  }
   function frame(now){
     if(document.hidden){previous=0;requestAnimationFrame(frame);return;}
     const raw=previous?(now-previous)/1000:0,dt=Math.min(.05,raw);previous=now;
@@ -654,7 +674,7 @@
       }
     }
     if(ready&&!panel.open&&!frozen){
-      clock+=dt;
+      if(!renderer.flight)clock+=dt;
       if(mode==='home')rehearse(dt);
       gestureStart(now);
       if(mode==='count'&&!panel.open){
@@ -663,14 +683,21 @@
         if(digit!==lastCount&&digit>0){setText('count',digit);synth.event('count');lastCount=digit;}
         if(count<=0){change('race');event('go');}
       }else if(mode==='race'&&!panel.open){
-        simulation.advance(dt,controls());
-        stats.push(raw);
+        const input=controls();
+        // Training and camera control keep the synchronous hand-loss gate.
+        const independent=!race.training&&!requiresHands&&!hand.active&&!race.done&&
+          renderer.drive?.(race,input,clock,calm,cockpit,receiveFlight);
+        if(!independent){
+          renderer.stopFlight?.();
+          if(!race.done)simulation.advance(dt,input);
+          stats.push(raw);
+        }
         if(race.done)finish();
       }
       synth.update(race,panel.open?'pause':mode);
       if(mode==='race'&&!renderer.completedStats)renderer.budget.sample(raw,renderer.timer.ms.total);
     }
-    if(ready&&(previousDrawNeeded||(!panel.open&&!frozen&&(mode!=='home'||now-lastRender>31)))){
+    if(ready&&!renderer.flight&&(previousDrawNeeded||(!panel.open&&!frozen&&(mode!=='home'||now-lastRender>31)))){
       lastRender=now;
       renderer.render(mode==='home'?previewShip:mode==='race'?simulation.view:race,clock,mode==='home',calm,cockpit);
       previousDrawNeeded=false;
@@ -687,8 +714,8 @@
     // Do not redraw identical instruments at the screen refresh rate during
     // a pause. The sensor, hand-loss interlock and physics remain independent.
     const interval=panel.open?80:lean?30:15;
-    if(now-lastHUD>=interval){
-      updateHUD(now);lastHUD=now;
+    if(now-lastHUD>=interval&&(!renderer.flight||freshInstruments||hand.stream)){
+      updateHUD(now);lastHUD=now;freshInstruments=false;
     }
     requestAnimationFrame(frame);
   }
@@ -713,7 +740,7 @@
       return new R.RenderThread(canvas,()=>{
         const mode=renderer.budget.mode;
         try{
-          renderer=replace();renderer.budget.select(mode);
+          simulation.reset(race);renderer=replace();renderer.budget.select(mode);
         }catch{
           privacyStop();problem('Không khởi tạo được WebGL 2. Hãy tải lại trang.');
         }
