@@ -1,9 +1,11 @@
 'use strict';
 (function(R) {
   const {sin,cos,abs,max,min,tan,atan,PI,floor}=Math;
-  const {turn, transform, norm, cross, plus, mul, buildWorld, CHUNK, buildShip, center, slope,
+  const {turn, transform, norm, cross, plus, mul, CHUNK, buildShip, center, slope,
     forest, underground, clamp, smooth, random, engines}=R;
   const ident=transform(0,0,0);
+  const workerURL=new URL('terrain-worker.js',document.currentScript.src);
+  workerURL.search=new URL(document.currentScript.src).search;
 
   class Renderer {
     constructor(canvas) {
@@ -11,21 +13,23 @@
       if(!gl) throw new Error('WebGL 2');
       this.canvas=canvas;
       this.programs={};
-      this.level=1;
-      this.terrain=new Map();
-      this.generation=0;
-      this.prefetch=new Map();
-      this.pending=new Set();
+      this.budget=new R.FrameBudget();
+      let worker=null;
       if(typeof Worker!=='undefined'&&location.protocol!=='file:'){
-        try {
-          this.worker=new Worker(new URL('src/terrain-worker.js',document.baseURI));
-          this.worker.onmessage=({data:{index,vertices,generation}})=>{
-            if(generation!==this.generation)return;
-            this.pending.delete(index);
-            if(index>this.lastChunk&&index<=this.lastChunk+2)this.prefetch.set(index,vertices);
-          };
-          this.worker.onerror=()=>{this.worker?.terminate();this.worker=null;this.pending.clear();};
-        } catch { this.worker=null; }
+        try{worker=new Worker(workerURL);}catch{ /* One strip per frame on the fallback path. */ }
+      }
+      this.cache=new R.TerrainCache(data=>this.uploadChunk(data),obj=>this.releaseChunk(obj),worker);
+      this.terrain=this.cache.visible;
+      this.terrainReady=false;
+      this.models={};
+      for(const kind of ['pine','rock','cliff']){
+        const data=[],lods=[];
+        for(let i=0;i<3;i++){
+          const model=R.propModel(kind,i).data;
+          lods.push({start:data.length/10,count:model.length/10});
+          data.push(...model);
+        }
+        this.models[kind]={vbo:this.buffer(gl.ARRAY_BUFFER,new Float32Array(data)),lods};
       }
       this.frames=[];
       this.vars={};
@@ -38,10 +42,13 @@
       gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
       gl.generateMipmap(gl.TEXTURE_2D);
       this.sunTarget=this.createShadowTarget();
-      this.shadowAt=-Infinity;
+      this.shadowAt=-Infinity;this.shadowOrigin=[0,0,0];
       this.fleet=[-1,0,1,2].map(id=>this.upload(buildShip(id)));
       this.particles=Array.from({length:136},()=>[rng(),rng(),rng(),rng()]);
       this.fx=this.upload({data:[]},true);
+      this.effectData=new Float32Array(32768);
+      gl.bindBuffer(gl.ARRAY_BUFFER,this.fx.vbo);
+      gl.bufferData(gl.ARRAY_BUFFER,this.effectData.byteLength,gl.STREAM_DRAW);
       this.resize();
     }
     program(vs,fs) {
@@ -59,7 +66,7 @@
         const {name,type}=gl.getActiveUniform(pr,i);
         uniforms.push({name,type,loc:gl.getUniformLocation(pr,name)});
       }
-      return {pr,uniforms};
+      return {pr,uniforms,locations:Object.fromEntries(uniforms.map(v=>[v.name,v.loc]))};
     }
     use(name,local={}) {
       const gl=this.gl,info=this.programs[name];
@@ -90,6 +97,66 @@
       gl.bindVertexArray(null);
       return {vao,vbo,count:mesh.data.length/stride};
     }
+    get level(){return this.budget.level;}
+    buffer(target,data){
+      const gl=this.gl,vbo=gl.createBuffer();
+      gl.bindBuffer(target,vbo);gl.bufferData(target,data,gl.STATIC_DRAW);
+      return vbo;
+    }
+    uploadChunk({vertices,indices,farCount,box,props}){
+      const gl=this.gl,vao=gl.createVertexArray();
+      const attr=(index,size,type,normalized,stride,offset)=>{
+        gl.enableVertexAttribArray(index);
+        gl.vertexAttribPointer(index,size,type,normalized,stride,offset);
+      };
+      gl.bindVertexArray(vao);
+      const vbo=this.buffer(gl.ARRAY_BUFFER,vertices);
+      const ebo=this.buffer(gl.ELEMENT_ARRAY_BUFFER,indices);
+      attr(0,3,gl.FLOAT,false,20,0);attr(1,3,gl.BYTE,true,20,12);
+      attr(2,3,gl.UNSIGNED_BYTE,true,20,16);attr(3,1,gl.UNSIGNED_BYTE,false,20,19);
+      const groups=props.map(({kind,values,box})=>{
+        const vao=gl.createVertexArray(),model=this.models[kind];
+        gl.bindVertexArray(vao);
+        gl.bindBuffer(gl.ARRAY_BUFFER,model.vbo);
+        for(let i=0;i<4;i++)attr(i,i===3?1:3,gl.FLOAT,false,40,i*12);
+        const vbo=this.buffer(gl.ARRAY_BUFFER,values);
+        for(let i=0;i<3;i++){
+          attr(4+i,4,gl.FLOAT,false,48,i*16);
+          gl.vertexAttribDivisor(4+i,1);
+        }
+        return {vao,vbo,box,lods:model.lods,count:values.length/12};
+      });
+      gl.bindVertexArray(null);
+      return {vao,vbo,ebo,box,count:indices.length,farCount,groups};
+    }
+    releaseChunk(obj){
+      const gl=this.gl;
+      for(const part of [obj,...obj.groups]){
+        gl.deleteVertexArray(part.vao);gl.deleteBuffer(part.vbo);
+      }
+      gl.deleteBuffer(obj.ebo);
+    }
+    prepare(z,course,preview=null){
+      if(this.course!==course||Math.abs(this.lastZ-z)>CHUNK){
+        this.course=course;this.shadowAt=-Infinity;this.chase=null;
+      }
+      this.lastZ=z;
+      this.terrainReady=this.cache.update(z,course,preview);
+      return this.terrainReady;
+    }
+    drawChunk(obj,lod,planes){
+      const gl=this.gl;
+      if(!planes||R.visible(obj.box,planes)){
+        gl.bindVertexArray(obj.vao);
+        gl.drawElements(gl.TRIANGLES,lod===2?obj.farCount:obj.count,gl.UNSIGNED_SHORT,0);
+      }
+      for(const group of obj.groups){
+        if(planes&&!R.visible(group.box,planes))continue;
+        const {start,count}=group.lods[lod];
+        gl.bindVertexArray(group.vao);
+        gl.drawArraysInstanced(gl.TRIANGLES,start,count,group.count);
+      }
+    }
     draw(obj) {
       const gl=this.gl;
       gl.bindVertexArray(obj.vao);
@@ -113,14 +180,14 @@
     shadowPass(z){
       const gl=this.gl;
       const anchor=floor(z/70)*70;
-      if(anchor!==this.shadowAt){
+      if(anchor!==this.shadowAt && !(z>R.START_TUNNEL+390 && z<R.EXIT-520)){
         this.shadowAt=anchor;
         this.shadowOrigin=[center(anchor+120),26,anchor+120];
         this.target(this.sunTarget);
         gl.enable(gl.DEPTH_TEST);gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1.3,2.5);
         this.use('shadow',{shadowOrigin:this.shadowOrigin});
-        for(const [i,obj] of this.terrain)if(i*CHUNK<anchor+505)this.draw(obj);
+        for(const [i,obj] of this.terrain)if(i*CHUNK<anchor+505)this.drawChunk(obj,i*CHUNK>anchor+250?1:0,null);
         gl.disable(gl.POLYGON_OFFSET_FILL);
       }
       this.vars.shadowMap=this.sunTarget.tex;
@@ -154,7 +221,7 @@
     resize() {
       const gl=this.gl,c=this.canvas;
       const cw=c.clientWidth||innerWidth,ch=c.clientHeight||innerHeight;
-      const ratio=min(devicePixelRatio||1,1.65,1792/cw,1180/ch)*this.level;
+      const ratio=min(devicePixelRatio||1,1.65,1792/cw,1180/ch);
       const w=max(2,Math.round(cw*ratio)),h=max(2,Math.round(ch*ratio));
       if(c.width===w&&c.height===h&&this.frames.length)return;
       c.width=w;c.height=h;
@@ -165,63 +232,59 @@
         gl.deleteFramebuffer(fbo);
       }
       this.frames.length=0;
-      const msaa=this.level>.86?min(4,gl.getParameter(gl.MAX_SAMPLES)):0;
+      const msaa=min(4,gl.getParameter(gl.MAX_SAMPLES));
       this.reflect=this.framebuffer(max(1,w>>1),max(1,h>>1),true);
-      this.frame=this.framebuffer(w,h,!msaa);
-      this.main=msaa?this.framebuffer(w,h,true,msaa):this.frame;
+      this.frame=this.framebuffer(w,h,true);
+      this.msaa=msaa?this.framebuffer(w,h,true,msaa):null;
       this.blurX=this.framebuffer(max(1,w>>2),max(1,h>>2));
       this.blurY=this.framebuffer(max(1,w>>2),max(1,h>>2));
       gl.bindFramebuffer(gl.FRAMEBUFFER,null);
     }
+    // Reuse the full-size allocations. Sampling clamps to this frame's
+    // viewport, including the blur taps along the top and right edges.
+    setViewport(deep){
+      const set=(f,scale)=>{
+        f.vw=max(1,Math.round(f.w*scale));f.vh=max(1,Math.round(f.h*scale));
+        f.region=[f.vw/f.w,f.vh/f.h];
+      };
+      const level=this.level;
+      this.main=level===1&&this.msaa?this.msaa:this.frame;
+      set(this.frame,level);
+      if(this.main!==this.frame)set(this.main,level);
+      set(this.reflect,level*(deep?.72:level===1?1:.84));
+      set(this.blurX,level);set(this.blurY,level);
+    }
     target(f) {
       const gl=this.gl;
       gl.bindFramebuffer(gl.FRAMEBUFFER,f?f.fbo:null);
-      gl.viewport(0,0,f?f.w:this.canvas.width,f?f.h:this.canvas.height);
+      gl.viewport(0,0,f?(f.vw||f.w):this.canvas.width,f?(f.vh||f.h):this.canvas.height);
     }
     quad(name,vars) {
       this.use(name,vars);
       const gl=this.gl;
       gl.bindVertexArray(null);gl.drawArrays(gl.TRIANGLES,0,3);
     }
-    stream(z,course) {
-      const gl=this.gl;
-      const changed=course!==this.course;
-      if(changed){
-        this.course=course;
-        this.generation++;
-        this.pending.clear();this.prefetch.clear();this.shadowAt=-Infinity;
-      }
-      const start=floor((z-55)/CHUNK),end=floor((z+1100)/CHUNK);
-      for(const [k,obj] of this.terrain) if(changed||k<start||k>end) {
-        gl.deleteVertexArray(obj.vao); gl.deleteBuffer(obj.vbo);this.terrain.delete(k);
-      }
-      this.lastChunk=end;
-      for(let k=start;k<=end;k++) if(!this.terrain.has(k)){
-        const data=this.prefetch.get(k);
-        this.terrain.set(k,this.upload(data?{data}:buildWorld(k,course)));
-      }
-      for(const k of this.prefetch.keys())if(k<=end||k>end+2)this.prefetch.delete(k);
-      if(this.worker)for(let k=end+1;k<=end+2;k++) {
-        if(!this.prefetch.has(k)&&!this.pending.has(k)){
-          this.pending.add(k);
-          this.worker.postMessage({index:k,generation:this.generation,course:course.kind?course:undefined});
-        }
-      }
-    }
     drawScene(mirror) {
       const gl=this.gl;
       this.vars.mirror=mirror;
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.disable(gl.DEPTH_TEST);
-      this.quad('sky');
+      if(this.deep){
+        gl.clearColor(.045,.104,.18,1);gl.clear(gl.COLOR_BUFFER_BIT);
+      }else this.quad('sky');
       gl.enable(gl.DEPTH_TEST);
       this.use('mesh',{origin:[0,0,0],model:ident});
+      const planes=R.viewPlanes(this.vars,mirror);
+      const limit=mirror<0?(this.deep?360:620):1100+CHUNK;
       for(const [i,mesh] of this.terrain) {
-        if(mirror<0&&i*CHUNK>this.vars.eye[2]+620)continue;
-        this.draw(mesh);
+        const gap=i*CHUNK-this.vars.eye[2];
+        if(gap>limit)continue;
+        this.drawChunk(mesh,R.detailAt(gap,mirror,this.level),planes);
       }
+      const {locations}=this.programs.mesh;
       for(const {origin,model,id} of this.craft) {
-        this.use('mesh',{origin,model});
+        gl.uniform3fv(locations.origin,origin);
+        gl.uniformMatrix3fv(locations.model,false,model);
         this.draw(this.fleet[id+1]);
       }
     }
@@ -244,7 +307,8 @@
     render(race,time,demo=false,calm=false,pov=false) {
       const gl=this.gl;
       const {z,x,y,bank,vx,vy,damage,pulse}=race;
-      this.stream(z,race.course);
+      this.deep=z>R.START_TUNNEL+180&&z<R.EXIT-1220;
+      this.setViewport(this.deep);
       const speed=demo?race.boost*.55:clamp(race.speed/1080), turbo=max(race.boost,.7*smooth(0,.6,race.surge));
       const motion=calm?.15:1;
       const aspect=this.canvas.width/this.canvas.height;
@@ -254,18 +318,32 @@
       // near the centre and bank the horizon by only a fraction of the roll.
       const edgeView=sin(bank)**3;
       const offset=-4.15*edgeView*(.7+.3*motion);
-      const heading=(demo?yaw:atan(slope(z+24)))+.0011*vx-.0014*x+pan-atan(offset/distance)*.81;
+      let heading=(demo?yaw:atan(slope(z+24)))+.0011*vx-.0014*x+pan-atan(offset/distance)*.81;
       let pitch=-.14+.091*clamp((1.05-aspect)*1.6)-.031*clamp((y-9)/9,-1,1)+vy*.0024+(demo?.004*cos(time*.75):0);
-      let axes=transform(heading,pitch,(.159*edgeView-.06*sin(2*bank))*motion+sin(time*43)*damage*.036*motion);
-      const shake=(.019*speed+.043*turbo+damage*.65)*motion;
+      let roll=(.159*edgeView-.06*sin(2*bank))*motion+sin(time*43)*damage*.027*motion;
+      const shake=(.019*speed+.043*turbo+damage*.46)*motion;
       const bob=(sin(3.35*time)*.097+sin(time*1.26)*.119)*motion;
       const ship=[center(z)+x,y+bob,z];
       let eye=[ship[0]-sin(yaw)*distance+cos(yaw)*offset-.084*vx-.065*x+shake*sin(time*79),
                  y+7.42+clamp(1.11-aspect)*2.1+shake*cos(time*55)+.22*bob-.025*vy, z-cos(yaw)*distance-sin(yaw)*offset];
       let fov=61+speed*4+turbo*9*motion+max(0,1.1-aspect)*13;
+      // Filter only the camera response. The ship and hit boxes keep their
+      // exact pose. Never blend absolute world positions across a turn.
+      let axes;
       if(pov){
+        this.chase=null;
         const pilot=R.pilotCamera(race,ship,time,aspect,calm);
         eye=pilot.eye;axes=pilot.axes;pitch=pilot.pitch;fov=pilot.fov;
+      }else{
+        const last=this.chase,dt=last?time-last.time:0;
+        if(last&&last.demo===demo&&dt>0&&dt<.15){
+          heading=R.follow(last.heading,heading,28,dt);
+          pitch=R.follow(last.pitch,pitch,23,dt);
+          roll=R.follow(last.roll,roll,20,dt);
+          fov=R.follow(last.fov,fov,14,dt);
+        }
+        this.chase={time,demo,heading,pitch,roll,fov};
+        axes=transform(heading,pitch,roll);
       }
       const right=axes.slice(0,3),up=axes.slice(3,6),ahead=axes.slice(6,9);
       const vf=1/tan(fov*PI/360);
@@ -278,26 +356,36 @@
       }
       this.shadowPass(z);
       this.target(this.reflect);this.drawScene(-1);
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER,[gl.DEPTH_ATTACHMENT]);
       this.target(this.main);this.drawScene(1);
-      this.quad('water',{reflectionMap:this.reflect.tex});
+      this.quad('water',{reflectionMap:this.reflect.tex,reflectionRegion:this.reflect.region});
       this.effects(race,time,speed*motion,demo);
       if(pov)this.cabin(race,aspect);
       gl.disable(gl.DEPTH_TEST);
+      gl.invalidateFramebuffer(gl.FRAMEBUFFER,[gl.DEPTH_ATTACHMENT]);
       if(this.main!==this.frame){
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER,this.main.fbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,this.frame.fbo);
-        const {w,h}=this.frame;
+        const {vw:w,vh:h}=this.frame;
         gl.blitFramebuffer(0,0,w,h,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.NEAREST);
+        gl.invalidateFramebuffer(gl.READ_FRAMEBUFFER,[gl.COLOR_ATTACHMENT0]);
       }
-      this.target(this.blurX);this.quad('bloom',{frame:this.frame.tex,px:[1/this.blurX.w,0],extract:1});
-      this.target(this.blurY);this.quad('bloom',{frame:this.blurX.tex,px:[0,1/this.blurY.h],extract:0});
-      this.target(null);this.quad('post',{frame:this.frame.tex,bloomMap:this.blurY.tex,speed:speed*motion});
+      this.target(this.blurX);this.quad('bloom',{frame:this.frame.tex,region:this.frame.region,px:[1/this.blurX.vw,0],extract:1});
+      this.target(this.blurY);this.quad('bloom',{frame:this.blurX.tex,region:this.blurX.region,px:[0,1/this.blurY.vh],extract:0});
+      this.target(null);this.quad('post',{frame:this.frame.tex,bloomMap:this.blurY.tex,region:this.frame.region,bloomRegion:this.blurY.region,speed:speed*motion});
     }
     effects(race,t,speed,demo){
       const {gates,obstacles}=race.course;
       const gl=this.gl,{eye,up,right,ahead,ship,turbo}=this.vars;
-      const data=[];
-      const vertex=(p,c,u,v)=>data.push(p[0],p[1],p[2],c[0],c[1],c[2],u,v);
+      let data=this.effectData,used=0;
+      const vertex=(p,c,u,v)=>{
+        if(used+8>data.length){
+          const bigger=new Float32Array(data.length*2);bigger.set(data);data=bigger;
+        }
+        data[used++]=p[0];data[used++]=p[1];data[used++]=p[2];
+        data[used++]=c[0];data[used++]=c[1];data[used++]=c[2];
+        data[used++]=u;data[used++]=v;
+      };
       function ribbon(a,b,dx,dy,c,d=c,va=0,vb=0) {
         const p=plus(a,dx),q=plus(a,mul(dx,-1)),u=plus(b,dy),v=plus(b,mul(dy,-1));
         vertex(p,c,1,va);vertex(q,c,-1,va);vertex(v,d,-1,vb);
@@ -380,8 +468,12 @@
       gl.depthMask(false);gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
       this.use('glow');
       gl.bindBuffer(gl.ARRAY_BUFFER,this.fx.vbo);
-      gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STREAM_DRAW);
-      this.fx.count=data.length/8;this.draw(this.fx);
+      if(data!==this.effectData){
+        this.effectData=data;
+        gl.bufferData(gl.ARRAY_BUFFER,data.byteLength,gl.STREAM_DRAW);
+      }
+      if(used)gl.bufferSubData(gl.ARRAY_BUFFER,0,data,0,used);
+      this.fx.count=used/8;this.draw(this.fx);
       gl.depthMask(true);gl.disable(gl.BLEND);
     }
   }

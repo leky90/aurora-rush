@@ -59,6 +59,7 @@
     }
     describe(){
       const lesson=R.drills[this.kind],s=lesson.segments[Number($('segmentList').value)];
+      this.selection=s;
       write('segmentLength',Math.round(s.end-s.start)+' m');
       write('trainingTip',lesson.tip);
     }

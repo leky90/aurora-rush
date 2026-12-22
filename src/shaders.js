@@ -12,11 +12,31 @@ vec3 lightSpace(vec3 p){
   return vec3(dot(v,side)/280.,dot(v,lift)/184.,-dot(v,sunDir)/320.);
 }
 `;
+  // Disabled attributes default to (0,0,0,1) for ordinary meshes.
+  const instances=`
+layout(location=4) in vec4 offsetCos;
+layout(location=5) in vec4 scaleSin;
+layout(location=6) in vec4 colorMat;
+vec3 rotateInstance(vec3 v){
+  return vec3(v.x*offsetCos.w-v.z*scaleSin.w,v.y,v.z*offsetCos.w+v.x*scaleSin.w);
+}
+vec3 placed(vec3 p){
+  return scaleSin.x>0. ? rotateInstance(p*scaleSin.xyz)+offsetCos.xyz : p;
+}
+`;
+  // Sample only the current viewport. Allocations remain fixed as quality
+  // changes and filtering cannot bleed into unused pixels of a larger target.
+  const regionSampling=`
+vec2 viewportUV(vec2 uv,vec2 span,vec2 texel){
+  return clamp(uv*span,.5*texel,span-.5*texel);
+}
+`;
   const shadowV=`#version 300 es
 precision highp float;
 layout(location=0) in vec3 pos;
 ${shadowSpace}
-void main(){gl_Position=vec4(lightSpace(pos),1.);}
+${instances}
+void main(){gl_Position=vec4(lightSpace(placed(pos)),1.);}
 `;
   const shadowF=`#version 300 es
 precision highp float;
@@ -108,16 +128,18 @@ layout(location=0) in vec3 pos;
 layout(location=1) in vec3 normal;
 layout(location=2) in vec3 tint;
 layout(location=3) in float material;
+${instances}
 uniform mat3 model;
 uniform vec3 origin;
 ${camera}
 out vec3 vPos, vNormal, vTint;
 flat out int mat;
 void main(){
-  vPos=model*pos+origin;
-  vNormal=model*normal;
-  vTint=tint;
-  mat=int(material+.5);
+  bool instance=scaleSin.x>0.;
+  vPos=model*placed(pos)+origin;
+  vNormal=instance?rotateInstance(normal/scaleSin.xyz):model*normal;
+  vTint=instance?tint*colorMat.rgb:tint;
+  mat=int(instance&&colorMat.w>0.?colorMat.w+.5:material+.5);
   gl_Position=clipPos(project(vPos));
 }`;
   const surface = `#version 300 es
@@ -217,7 +239,7 @@ void main(){
     float mist=noise(vec2(p.z*2.,p.y*.11+time*3.))*.43+noise(vec2(p.z*.23,p.y*.04+time))*.42;
     c=tint*(.60+mist*.65);
   } else c=tint*(ambient+direct);
-  if(mat!=4 && mat!=8 && dist<350.){
+  if(mat!=4 && mat!=8 && dist<350. && localTunnel<1.){
     float vis=sunlightAt(p+.12*n);
     float shade=(1.-vis)*(1.-localTunnel)*(1.-smoothstep(148.,350.,dist));
     c*=mix(vec3(1.),vec3(.535,.655,.815),shade);
@@ -237,6 +259,8 @@ ${camera}
 in vec2 uv;
 ${shadows}
 uniform sampler2D reflectionMap;
+uniform vec2 reflectionRegion;
+${regionSampling}
 uniform vec3 ship;
 out vec4 frag;
 void main(){
@@ -255,7 +279,7 @@ void main(){
   float shadow=1.-smoothstep(.0,1.,length((p.xz-ship.xz+vec2(1.8,.0))*vec2(.114,.149)));
   float wake=exp(-.12*abs(p.x-ship.x))*(1.-smoothstep(.0,15.,abs(p.z-ship.z+4.)));
   vec2 coord=uv+(ripple*(.057+wake*.084)) / (1.+dist*.016);
-  vec3 ref=texture(reflectionMap,clamp(coord,.001,.999)).rgb;
+  vec3 ref=texture(reflectionMap,viewportUV(coord,reflectionRegion,1./vec2(textureSize(reflectionMap,0)))).rgb;
   vec3 base=mix(vec3(.013,.335,.397),vec3(.012,.362,.335),grove);
   base=mix(base,vec3(.017,.072,.148),tunnel);
   float fresnel=pow(1.+ray.y,3.);
@@ -300,10 +324,12 @@ out vec4 frag;
 uniform sampler2D frame;
 uniform vec2 px;
 uniform float extract;
+uniform vec2 region;
+${regionSampling}
 void main(){
   vec3 sum=vec3(0.);
   for (int i=-5; i<=5; i++) {
-    vec3 col=texture(frame,uv+px*float(i)).rgb;
+    vec3 col=texture(frame,viewportUV(uv+px*float(i),region,1./vec2(textureSize(frame,0)))).rgb;
     float intensity=max(col.b,max(col.g,col.r));
     sum+=col*mix(1.,smoothstep(.78,1.,intensity),extract)*exp(-float(i*i)*.079);
   }
@@ -315,32 +341,36 @@ in vec2 uv;
 out vec4 frag;
 uniform sampler2D frame, bloomMap;
 uniform float speed, turbo, damage, pulse, time, antialias;
-uniform vec2 center;
+uniform vec2 center,region,bloomRegion;
+${regionSampling}
+vec4 sceneColor(vec2 coord){
+  return texture(frame,viewportUV(coord,region,1./vec2(textureSize(frame,0))));
+}
 void main(){
   vec2 offset=uv-center;
   float r=length(offset);
   float edge=smoothstep(.22,.72,r);
   vec2 drift=offset*(.018+.076*turbo)*speed*edge;
-  vec3 base=texture(frame,uv).rgb;
+  vec3 base=sceneColor(uv).rgb;
   if(antialias>.5){
-    vec2 stepSize=1./vec2(textureSize(frame,0));
-    vec3 nw=texture(frame,uv-stepSize*.55).rgb;
-    vec3 ne=texture(frame,uv+vec2(.55,-.55)*stepSize).rgb;
-    vec3 sw=texture(frame,uv+vec2(-.55,.55)*stepSize).rgb;
-    vec3 se=texture(frame,uv+stepSize*.55).rgb;
+    vec2 stepSize=1./(region*vec2(textureSize(frame,0)));
+    vec3 nw=sceneColor(uv-stepSize*.55).rgb;
+    vec3 ne=sceneColor(uv+vec2(.55,-.55)*stepSize).rgb;
+    vec3 sw=sceneColor(uv+vec2(-.55,.55)*stepSize).rgb;
+    vec3 se=sceneColor(uv+stepSize*.55).rgb;
     vec3 luma=vec3(.299,.587,.114);
     vec2 dir=vec2(dot(sw+se-nw-ne,luma),dot(nw+sw-ne-se,luma));
     float contrast=length(dir);
     dir=dir*stepSize*1.015/(contrast+.04);
-    vec3 aa=(texture(frame,uv-dir).rgb+texture(frame,uv+dir).rgb)*.5;
+    vec3 aa=(sceneColor(uv-dir).rgb+sceneColor(uv+dir).rgb)*.5;
     base=mix(base,aa,smoothstep(.12,.61,contrast)*.63);
   }
   vec3 c=base*.52;
-  for(int i=1;i<=6;i++) c+=texture(frame,uv-drift*float(i)/6.).rgb*.08;
+  for(int i=1;i<=6;i++) c+=sceneColor(uv-drift*float(i)/6.).rgb*.08;
   vec2 ca=offset*edge*(.0014+.004*turbo);
-  c.r=mix(c.r,texture(frame,uv+ca).r,.48);
-  c.b=mix(c.b,texture(frame,uv-ca).b,.42);
-  vec3 glow=texture(bloomMap,uv).rgb;
+  c.r=mix(c.r,sceneColor(uv+ca).r,.48);
+  c.b=mix(c.b,sceneColor(uv-ca).b,.42);
+  vec3 glow=texture(bloomMap,viewportUV(uv,bloomRegion,1./vec2(textureSize(bloomMap,0)))).rgb;
   c+=glow*(.153+turbo*.085);
   c=(c-.39)*1.096+.394;
   c=mix(vec3(dot(c,vec3(.28,.62,.10))),c,1.105);

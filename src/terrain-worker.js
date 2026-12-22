@@ -1,8 +1,9 @@
 'use strict';
-// Geometry only. The generation prevents a previous exercise from supplying
-// stale fixtures after a segment change.
-importScripts('flight.js','geometry.js','world.js');
-self.onmessage=({data:{index,generation,course}})=>{
-  const vertices=new Float32Array(Rush.buildWorld(index,course).data);
-  self.postMessage({index,generation,vertices},[vertices.buffer]);
+// A cache key identifies both the exercise and the strip. A delayed result
+// can never replace another exercise's gates, even at identical coordinates.
+const revision=self.location.search;
+importScripts(...['flight.js','geometry.js','world.js','chunks.js'].map(name=>name+revision));
+self.onmessage=({data:{index,course,key}})=>{
+  const data=Rush.buildChunk(index,course);
+  self.postMessage({key,data},[data.vertices.buffer,data.indices.buffer,...data.props.map(p=>p.values.buffer)]);
 };

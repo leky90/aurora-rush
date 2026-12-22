@@ -31,28 +31,10 @@
       }
       prev=row;
     }
-    function column(x,y,z,w,d,h,base,detail,mat=1) {
-      const sides=detail?9:6,outline=[];
-      const skew=(rnd()-.42)*.36, tilt=(rnd()-.5)*.105;
-      for(let j=0;j<sides;j++){
-        const a=tau*(j+.28*rnd())/sides,l=.78+rnd()*.29;
-        outline.push([cos(a)*l,sin(a)*l,.9+rnd()*.117,.69+rnd()*.34]);
-      }
-      let previous;
-      const bands=detail?[[0,1.12],[.16,1.05],[.31,.996],[.33,.926],[.54,.905],[.59,.932],[.62,.87],[.73,.84],[.762,.727],[.93,.702],[.972,.642],[1,.507]]:[[0,1],[.59,.90],[.93,.718],[1,.478]];
-      let tint=base;
-      for(const [k,r] of bands){
-        const ring=outline.map(([a,b,t])=>[x+w*(a*r+k*skew+(rnd()-.5)*.044),y+h*k*t,z+d*(b*r+k*tilt+(rnd()-.5)*.046)]);
-        if(previous) {
-          tint=tone(base,(k===.59||k===.93?.89:1)*(.88+rnd()*.209));
-          for(let j=0;j<sides;j++){
-            const next=(j+1)%sides, c=tone(tint,outline[j][3]);
-            m.quad(previous[j],previous[next],ring[next],ring[j],c,mat);
-          }
-        }
-        previous=ring;
-      }
-      for(let j=1;j<sides-1;j++)m.tri(previous[0],previous[j],previous[j+1],tint,mat);
+    // One transform and tint per rock. The few shared models live on the GPU.
+    function column(x,y,z,w,d,h,base,detail,mat) {
+      const angle=(rnd()-.5)*(detail?.8:tau);
+      place(m,detail?'cliff':'rock',x,y,z,w,h,d,angle,base,mat);
     }
     const f=forest(start+100);
     for(let i=0;i<5;i++){
@@ -76,7 +58,10 @@
     for(let i=0;i<trees;i++){
       const z=start+rnd()*200,w=rnd()**1.4*28+1;
       const size=(4+rnd()**1.8*17)*(1+f*.94);
-      pine(m,rnd,...point(z,w,1+.325*w),size,i<14||f>.35);
+      const tint=.70+rnd()*.53;
+      const wide=(.82+rnd()*.4)*size/10;
+      place(m,'pine',...point(z,w,1+.325*w),wide,size/10,wide,rnd()*tau,
+        [tint*(.74+.42*rnd()),tint,tint*(.66+.5*rnd())],0);
     }
     if(start%1000===400&&s===1) {
       const z=start+82;
@@ -87,8 +72,45 @@
       }
     }
   }
-  function pine(m,rnd,x,y,z,h,near){
-    const bunches=near?7:4,branches=near?9:6;
+  function place(m,kind,x,y,z,w,h,d,angle,tint,material){
+    m.props[kind].push(x,y,z,cos(angle),w,h,d,sin(angle),...tint,material);
+  }
+  function stoneModel(m,rnd,detail,lod) {
+    const x=0,y=0,z=0,w=1,h=1,d=1,base=[1,1,1],mat=1;
+    const sides=detail?9:6,outline=[];
+    const skew=(rnd()-.42)*.36, tilt=(rnd()-.5)*.105;
+    for(let j=0;j<sides;j++){
+      const a=tau*(j+.28*rnd())/sides,l=.78+rnd()*.29;
+      outline.push([cos(a)*l,sin(a)*l,.9+rnd()*.117,.69+rnd()*.34]);
+    }
+    let previous;
+    const bands=detail?[[0,1.12],[.16,1.05],[.31,.996],[.33,.926],[.54,.905],[.59,.932],[.62,.87],[.73,.84],[.762,.727],[.93,.702],[.972,.642],[1,.507]]:[[0,1],[.59,.90],[.93,.718],[1,.478]];
+    let tint=base;
+    // Sample the same profile at all distances. Keep the peaks fixed.
+    const keep=detail ? [[0,1,2,3,4,5,6,7,8,9,10,11],[0,2,5,7,9,11],[0,5,9,11]]
+      : [[0,1,2,3],[0,2,3],[0,3]];
+    for(const [i,[k,r]] of bands.entries()){
+      const ring=outline.map(([a,b,t])=>[x+w*(a*r+k*skew+(rnd()-.5)*.044),y+h*k*t,z+d*(b*r+k*tilt+(rnd()-.5)*.046)]);
+      if(!keep[lod].includes(i)){rnd();continue;}
+      if(previous) {
+        tint=tone(base,(k===.59||k===.93?.89:1)*(.88+rnd()*.209));
+        for(let j=0;j<sides;j++){
+          const next=(j+1)%sides, c=tone(tint,outline[j][3]);
+          m.quad(previous[j],previous[next],ring[next],ring[j],c,mat);
+        }
+      }
+      previous=ring;
+    }
+    for(let j=1;j<sides-1;j++)m.tri(previous[0],previous[j],previous[j+1],tint,mat);
+  }
+  function propModel(kind,lod){
+    const m=new Mesh(),rnd=random(927);
+    if(kind==='pine')pine(m,rnd,0,0,0,10,lod);
+    else stoneModel(m,rnd,kind==='cliff',lod);
+    return m;
+  }
+  function pine(m,rnd,x,y,z,h,lod){
+    const bunches=[7,5,3][lod],branches=[9,7,5][lod];
     const tint=tone([.153+rnd()*.085,.326+rnd()*.136,.119+rnd()*.076],.63+.42*rnd());
     const topX=(rnd()-.5)*h*.097;
     m.tri([x-h*.021,y-1,z],[x+h*.021,y-1,z],[x+topX*.82,y+.84*h,z],[.194,.131,.079]);
@@ -103,7 +125,7 @@
       for(let q=0;q<branches;q++){
         const a=ring[q],b=ring[(q+1)%branches];
         m.tri(a,b,crown,tone(tint,(.62+layer*.57)*(.82+.26*rnd())),3);
-        if(near && j<5) {
+        if(lod===0 && j<5) {
           const spur=[(a[0]+b[0])*.5+(a[0]-x)*.58,base-h*rnd()*.057,(a[2]+b[2])*.5+(b[2]-z)*.58];
           m.tri(a,spur,[x,base+h*.181,z],tone(tint,.46+layer*.68),3);
         }
@@ -257,10 +279,11 @@
     for(let i=0;i<36;i++)for(let j=0;j<3;j++)if((i+j)%2)m.box(x+(i-17.5)*2,29+j*2,z-3.6,2,2,.25,white,4);
     m.box(x,27.44,z,72,.36,7.71,gold,4);
   }
-  function buildWorld(index,course=R.raceCourse){
+  function buildWorld(index,course=R.raceCourse,m=new Mesh()){
     const {gates,obstacles,hairpins}=course;
     const start=CHUNK*index,end=start+CHUNK;
-    const m=new Mesh(),rnd=random(54627+index*331);
+    m.props={cliff:[],rock:[],pine:[]};
+    const rnd=random(54627+index*331);
     if(start<START_TUNNEL||end>EXIT) {
       terrain(m,start,rnd,-1);terrain(m,start,rnd,1);
     }
@@ -282,5 +305,5 @@
     }
     return m;
   }
-  Object.assign(R,{buildWorld,CHUNK});
+  Object.assign(R,{buildWorld,propModel,CHUNK});
 })(Rush);

@@ -15,12 +15,13 @@
   const hand=new R.HandController($('cameraFeed'),cameraEnded);
   const coach=new R.Coach(race,show,start,home,disconnect);
   const keys=new Set();
+  const touchInput=matchMedia('(pointer:coarse)');
   let brakeTouch=0;
   const cells=Array.from({length:24},()=>$('cells').appendChild(document.createElement('i')));
   let lastRender=0,spreadSince=null,openingCamera=false,cameraFromTraining=false;
   let renderer,mode='home',page='',camStep=0,drag=null,boostPointer=null,rollPointer=null;
   let clock=0,bannerTime=0,count=0,lastCount=0,previous=0,lastPaint=-100,previousStage=-1;
-  let perfTime=0,perfFrames=0,calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let lastHUD=-100,waitingForStart=false,calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const setText=(id,value)=>{const e=$(id);if(e.textContent!==String(value))e.textContent=value;};
   function inform(message,seconds=1.4){
     setText('announcer',message);bannerTime=clock+seconds;
@@ -50,8 +51,9 @@
     $('touchBrakes').hidden=race.course.kind!=='brake';
     setText('restartBtn',race.training?'Tập lại':'Đua lại');
     setText('count','');inform('',0);
-    previous=0;perfFrames=perfTime=0;
-    if(next==='home'&&renderer&&renderer.level!==1){renderer.level=1;renderer.resize();}
+    previous=0;lastHUD=lastText=-100;renderer?.budget.reset();
+    waitingForStart=next==='count';
+    if(next==='home')previousDrawNeeded=true;
     synth.update(race,mode);
   }
   function close(){
@@ -80,6 +82,7 @@
     $('pauseCam').hidden=!hand.stream;
     if(!panel.open)panel.showModal();
     panel.scrollTop=0;
+    $('graphicsRow').hidden=next!=='help'&&next!=='pause';
     const target=({pause:'resumeBtn',help:'gotIt',finish:'retry',camera:'closeBtn',training:'segmentList',summary:'repeatSegment'})[next];
     $(target).focus({preventScroll:true});
     if(mode==='race'||mode==='count')synth.update(race,'pause');
@@ -92,7 +95,7 @@
     previousStage=-1;
     change('count');
     count=race.training?2:3;
-    lastCount=count;setText('count',count);synth.event('count');
+    lastCount=count;
     previousDrawNeeded=true;
   }
   function home(){
@@ -357,6 +360,11 @@
   $('sampleBtn').onclick=sample;$('handBtn').onclick=$('trainHands').onclick=camera;
   $('soundBtn').onclick=toggleSound;$('pauseBtn').onclick=()=>pause();
   $('helpBtn').onclick=()=>show('help','Cách chơi');
+  $('graphics').onchange=()=>{
+    renderer.budget.select($('graphics').value);
+    try{localStorage.setItem('aurora.graphics',renderer.budget.mode);}catch{}
+    previousDrawNeeded=true;
+  };
   $('music').onchange=e=>synth.music=e.target.checked;
   $('calm').checked=calm;$('calm').onchange=e=>calm=e.target.checked;
   $('fullBtn').hidden=!document.fullscreenEnabled;
@@ -458,7 +466,7 @@
   }
   function instruments(hazard){
     const {bank,brake,z,edge,boosting,surge}=race;
-    const degrees=bank*180/Math.PI;
+    const degrees=Math.round(bank*1800/Math.PI)/10;
     $('wings').setAttribute('transform','rotate('+(-degrees)+' 22 22)');
     if(cockpit)$('horizon').setAttribute('transform','rotate('+(degrees*(calm?.20:1))+')');
     setText('degrees',Math.round(Math.abs(degrees))+'°');
@@ -471,7 +479,7 @@
     const cue=$('cue');
     if(race.training){
       const playing=mode==='race'&&!panel.open&&!hold.held;
-      const guide=coach.guidance(hand,matchMedia('(pointer:coarse)').matches,mode==='count'?count:0,playing,synth);
+      const guide=coach.guidance(hand,touchInput.matches,mode==='count'?count:0,playing,synth);
       const feedback=coach.latestFeedback();
       if(feedback&&playing){
         $('announcer').classList.toggle('error',!feedback.ok);
@@ -487,7 +495,7 @@
     cue.hidden=mode!=='race'||(!slot&&(!turn||turn.z-z>320));
     if(!cue.hidden){
       const target=slot?hazard:turn,remaining=Math.ceil(target.z-z);
-      const touch=matchMedia('(pointer:coarse)').matches;
+      const touch=touchInput.matches;
       const key=slot?'Shift':turn.side<0?'Q':'E';
       const text=slot?'Khe dọc 90°':(turn.side<0?'↰  Cua trái':'Cua phải  ↱');
       const aligned=slot&&R.clearance(hazard,race.x,race.y,bank)==='thread';
@@ -498,6 +506,7 @@
     }
     return slot;
   }
+  let lastText=-100;
   function updateHUD(now){
     refreshCamera();
     const demo=mode==='home';
@@ -510,12 +519,16 @@
     }
     const {start,end,gates,obstacles}=race.course;
     const progress=(z-start)/(end-start);
-    setText('distance',race.training?Math.ceil(end-z)+' m':((end-z)/1000).toFixed(1).replace('.',',')+' km');
     $('travel').style.transform='scaleX('+progress+')';
-    $('marker').style.left=(100*progress)+'%';
-    setText('rank',rank);setText('gates',hits+' / '+gates.length);setText('timer',formatTime(race.time));
-    setText('speed',demo||mode==='count'?0:Math.round(race.speed));
-    setText('charge',Math.round(charge)+'%');setText('powerLabel',boosting?'Tăng tốc':'Năng lượng');
+    $('marker').style.transform='translateX('+(100*progress)+'%)';
+    if(now-lastText>=31||!previous||mode!=='race'){
+      lastText=now;
+      setText('distance',race.training?Math.ceil(end-z)+' m':((end-z)/1000).toFixed(1).replace('.',',')+' km');
+      setText('rank',rank);setText('gates',hits+' / '+gates.length);setText('timer',formatTime(race.time));
+      setText('speed',demo||mode==='count'?0:Math.round(race.speed));
+      setText('charge',Math.round(charge)+'%');
+    }
+    setText('powerLabel',boosting?'Tăng tốc':'Năng lượng');
     body.classList.toggle('burning',boosting);
     cells.forEach((cell,i)=>cell.classList.toggle('full',i<Math.round(charge*.24)));
     if(clock>=bannerTime)setText('announcer','');
@@ -528,7 +541,7 @@
     const opening=$('opening'),pillar=$('pillar');
     $('telemetry').classList.toggle('slot',!!slot);
     const percent=value=>(50+value*100/64)+'%';
-    $('craft').style.left=percent(x);
+    $('craft').style.transform='translateX('+percent(x)+')';
     opening.hidden=!g&&!slot;
     if(slot){
       opening.style.width=(hazard.halfGap*200/64)+'%';
@@ -570,7 +583,8 @@
     const pointer=$('pointer');
     pointer.hidden=slot||!g||g.z-z>380||g.z-z<25||Math.abs(g.x-x)<g.radius-.75;
     if(!pointer.hidden)pointer.className='live '+(g.x<x?'left':'right');
-    if(!panel.open&&now-lastPaint>32){
+    const active=hand.active||pose.edge||pose.brake||boosting||Math.abs(pose.vx)+Math.abs(pose.vy)>1;
+    if(!panel.open&&now-lastPaint>=(active&&!calm?15:31)){
       const u=hand.active?hand.aim.x:demo?-pose.bank/(Math.PI*.5):x/32,v=hand.active?hand.aim.y:(y-9)/10;
       display.paint(calm?0:now/1000,u,v,hand.active?hand:null,hand.active?hand.thrust:boosting,demo,pose.brake,pose.edge);
       lastPaint=now;
@@ -609,12 +623,26 @@
   }
   function frame(now){
     if(document.hidden){previous=0;requestAnimationFrame(frame);return;}
-    const raw=previous?(now-previous)/1000:0,dt=Math.min(.125,raw);previous=now;
+    const raw=previous?(now-previous)/1000:0,dt=Math.min(.05,raw);previous=now;
     if(page==='camera'&&camStep===1)alignHands(now);
     if(page==='summary')coach.tick(dt);
     if(!panel.open)hand.update(now);
     const frozen=!panel.open&&freezeForHands(now);
-    if(!panel.open&&!frozen){
+    const pose=mode==='home'?previewShip:race;
+    const wasReady=renderer.terrainReady;
+    const ready=renderer.prepare(pose.z,pose.course,page==='training'?coach.selection:null);
+    if(!ready){
+      // No simulation, countdown or audio cue can run ahead of the scene.
+      previous=0;
+      $('preparing').hidden=panel.open||frozen||mode==='home';
+    }else if(!wasReady||waitingForStart||!$('preparing').hidden){
+      $('loading').hidden=true;$('preparing').hidden=true;
+      previousDrawNeeded=true;
+      if(waitingForStart&&!panel.open&&!frozen){
+        waitingForStart=false;setText('count',count);synth.event('count');
+      }
+    }
+    if(ready&&!panel.open&&!frozen){
       clock+=dt;
       if(mode==='home')rehearse(dt);
       gestureStart(now);
@@ -633,24 +661,18 @@
         if(race.done)finish();
       }
       synth.update(race,panel.open?'pause':mode);
-      if(raw>0&&raw<.45&&mode==='race'){
-        perfTime+=raw;perfFrames++;
-        if(perfTime>=2.3){
-          const fps=perfFrames/perfTime;
-          if(fps<43&&renderer.level>.7){
-            renderer.level=renderer.level>.87?.84:.68;
-            renderer.resize();
-          }
-          perfTime=perfFrames=0;
-        }
-      }
+      if(mode==='race')renderer.budget.sample(raw);
     }
-    if(previousDrawNeeded||(!panel.open&&!frozen&&(mode!=='home'||now-lastRender>31))){
+    if(ready&&(previousDrawNeeded||(!panel.open&&!frozen&&(mode!=='home'||now-lastRender>31)))){
       lastRender=now;
       renderer.render(mode==='home'?previewShip:race,clock,mode==='home',calm,cockpit);
       previousDrawNeeded=false;
     }
-    updateHUD(now);
+    // Refresh the instruments at most once per 60 Hz tick. Input and the
+    // lost-hand interlock still run on every animation callback.
+    if(now-lastHUD>=15){
+      updateHUD(now);lastHUD=now;
+    }
     requestAnimationFrame(frame);
   }
   let previousDrawNeeded=true;
@@ -660,8 +682,9 @@
   try{
     setView(cockpit);
     renderer=new R.Renderer($('scene'));
+    try{renderer.budget.select(localStorage.getItem('aurora.graphics')||'auto');}catch{}
+    $('graphics').value=renderer.budget.mode;
     frame(performance.now());
-    $('loading').hidden=true;
     const lesson=new URLSearchParams(location.search).get('training');
     if(Object.hasOwn(R.drills,lesson)){
       coach.kind=lesson;

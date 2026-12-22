@@ -40,10 +40,12 @@
         const p=point(a,inner,-f),q=point(a,outer,-f),r=point(b,outer,-f),s=point(b,inner,-f);
         this.quad(p,q,r,s,col,mat);
         if(depth) {
+          this.rim=true;
           const t=point(a,inner,f),u=point(a,outer,f),v=point(b,outer,f),w=point(b,inner,f);
           this.quad(p,t,w,s,col,mat); this.quad(q,r,v,u,col,mat);
           if(!i) this.quad(p,q,u,t,col,mat);
           if(i===count-1) this.quad(r,s,w,v,col,mat);
+          this.rim=false;
         }
       }
     }
@@ -143,5 +145,5 @@
     }
     return m;
   }
-  Object.assign(R,{Mesh,tone,plus,mul,cross,norm,turn,transform,steel,carbon,silver,white,ice,red,gold,engines,buildShip});
+  Object.assign(R,{Mesh,faceNormal,tone,plus,mul,cross,norm,turn,transform,steel,carbon,silver,white,ice,red,gold,engines,buildShip});
 })(Rush);

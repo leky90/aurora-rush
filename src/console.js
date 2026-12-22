@@ -11,6 +11,11 @@
     constructor(left,right){
       this.contexts=[left,right].map(canvas=>canvas.getContext('2d'));
       this.curls=[0,0];
+      this.glyphs=this.contexts.map(()=>{
+        const layer=document.createElement('canvas');
+        layer.width=336;layer.height=368;
+        return {layer,key:''};
+      });
       this.last=0;
     }
     paint(t,x,y,hands,burn,rest=false,brake=0,edge=0){
@@ -72,56 +77,73 @@
       c.save();c.translate(dx,py);c.rotate(s*.094+dy*.0035);
       const fit=clamp((py-8)/98,.74,1);
       c.scale(s*fit,fit);
+      // A wrist can move every frame without repainting the 100+ strokes
+      // and their shadows. Cache only a synthetic hand, never camera pixels.
+      const target=c,slot=this.glyphs[s<0?0:1];
+      const key=ink+':'+(missing?'lost':Math.round(curl*64));
+      if(slot.key!==key){
+        slot.key=key;
+        c=slot.layer.getContext('2d');
+        c.setTransform(2,0,0,2,168,224);
+        c.clearRect(-84,-112,168,184);
+        c.lineJoin=c.lineCap='round';
+        if(missing){
+          arc(0,-6,32,32,0,tau,2,.98);
+          line([[-13,-19],[13,7]],ink,4);line([[13,-19],[-13,7]],ink,4);
+        }else drawPalm();
+        c=target;
+      }
+      c.globalAlpha=1;
       c.shadowColor=ink;c.shadowBlur=8;
-      if(missing){
-        arc(0,-6,32,32,0,tau,2,.98);
-        line([[-13,-19],[13,7]],ink,4);line([[13,-19],[-13,7]],ink,4);
-        c.restore();return;
-      }
-      const palm=[[-27,46],[-36,19],[-39,-15],[-32,-29],[-9,-34],[17,-30],[34,-17],[36,8],[28,40],[22,48],[-27,46]];
-      line(palm,'#031c30',1,.9,true);line(palm,ink,1,.22,true);line(palm,white,1.6,.9);
-      line([[-25,36],[-31,12],[-23,-13],[1,-24],[24,-10],[28,12],[18,36]],ink,1.2,.77);
-      line([[-25,37],[-11,19],[10,19],[21,35]],ink,1.3,.8);
-      for(let j=-2;j<=2;j++)line([[j*8,24],[j*9,37]],ink,1,.39);
-      function segment(a,b,w1,w2){
-        const theta=Math.atan2(b[1]-a[1],b[0]-a[0]);
-        const nx=-sin(theta),ny=cos(theta);
-        const p=(q,w)=>[q[0]+nx*w,q[1]+ny*w];
-        const polygon=[p(a,w1),p(b,w2),p(b,-w2),p(a,-w1),p(a,w1)];
-        line(polygon,'#062437',1,.91,true);
-        line(polygon,ink,1,.30,true);
-        line(polygon,ink,1.65,.98);
-        line([p(a,w1*.48),p(b,w2*.48)],white,.89,.87);
-      }
-      function joint(x,y,r){
-        c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle='#052336';c.globalAlpha=.98;c.fill();
-        arc(x,y,r,r,0,tau,1.2,.98,white);
-        arc(x,y,r*.42,r*.42,0,tau,1.8,1,ink);
-      }
-      // Fold each finger over its knuckle in three phalanges.
-      for(const [j,x,y,length,fan] of [[0,-27,-25,54,-.22],[1,-8,-30,62,-.06],[2,11,-27,56,.115],[3,27,-18,44,.30]]){
-        const points=[[x,y]];
-        for(let n=0;n<3;n++){
-          const d=[.45,.30,.25][n]*length;
-          const angle=fan*(1-curl)+.045*curl;
-          const len=d*mix(1,[.54,-.56,-.88][n],curl);
-          const prev=points[n];
-          points.push([prev[0]+d*sin(angle),prev[1]-len*cos(angle)]);
-        }
-        const w=j===3?6.3:7.35;
-        for(let n=0;n<3;n++)segment(points[n],points[n+1],w-.44*n,w-.44*(n+1));
-        for(const [n,p] of points.entries())joint(p[0],p[1],n===3?4.1:3);
-      }
-      const thumb=[[-26,24],[mix(-47,-35,curl),mix(10,3,curl)],
-        [mix(-56,-17,curl),mix(-9,-12,curl)],[mix(-66,9,curl),mix(-18,-12,curl)]];
-      for(let j=0;j<3;j++)segment(thumb[j],thumb[j+1],9-j,8-j);
-      for(const p of thumb)joint(...p,3.4);
-      arc(0,4,15,15,0,tau,1.8,.96);arc(0,4,11,11,t*2,t*2+4.7,2,.98,white);
-      joint(0,4,5.2);
-      line([[-29,38],[24,38],[27,49],[16,55],[-22,55],[-29,49],[-29,38]],ink,1.9);
-      for(let j=-3;j<=3;j++)line([[j*6-2,46],[j*6+1,42]],white,1.8,.91);
+      c.drawImage(slot.layer,-84,-112,168,184);
+      if(!missing)arc(0,4,11,11,t*2,t*2+4.7,2,.98,white);
       c.restore();
       c.globalAlpha=1;
+
+      function drawPalm(){
+        const palm=[[-27,46],[-36,19],[-39,-15],[-32,-29],[-9,-34],[17,-30],[34,-17],[36,8],[28,40],[22,48],[-27,46]];
+        line(palm,'#031c30',1,.9,true);line(palm,ink,1,.22,true);line(palm,white,1.6,.9);
+        line([[-25,36],[-31,12],[-23,-13],[1,-24],[24,-10],[28,12],[18,36]],ink,1.2,.77);
+        line([[-25,37],[-11,19],[10,19],[21,35]],ink,1.3,.8);
+        for(let j=-2;j<=2;j++)line([[j*8,24],[j*9,37]],ink,1,.39);
+        function segment(a,b,w1,w2){
+          const theta=Math.atan2(b[1]-a[1],b[0]-a[0]);
+          const nx=-sin(theta),ny=cos(theta);
+          const p=(q,w)=>[q[0]+nx*w,q[1]+ny*w];
+          const polygon=[p(a,w1),p(b,w2),p(b,-w2),p(a,-w1),p(a,w1)];
+          line(polygon,'#062437',1,.91,true);
+          line(polygon,ink,1,.30,true);
+          line(polygon,ink,1.65,.98);
+          line([p(a,w1*.48),p(b,w2*.48)],white,.89,.87);
+        }
+        function joint(x,y,r){
+          c.beginPath();c.arc(x,y,r,0,tau);c.fillStyle='#052336';c.globalAlpha=.98;c.fill();
+          arc(x,y,r,r,0,tau,1.2,.98,white);
+          arc(x,y,r*.42,r*.42,0,tau,1.8,1,ink);
+        }
+        // Fold each finger over its knuckle in three phalanges.
+        for(const [j,x,y,length,fan] of [[0,-27,-25,54,-.22],[1,-8,-30,62,-.06],[2,11,-27,56,.115],[3,27,-18,44,.30]]){
+          const points=[[x,y]];
+          for(let n=0;n<3;n++){
+            const d=[.45,.30,.25][n]*length;
+            const angle=fan*(1-curl)+.045*curl;
+            const len=d*mix(1,[.54,-.56,-.88][n],curl);
+            const prev=points[n];
+            points.push([prev[0]+d*sin(angle),prev[1]-len*cos(angle)]);
+          }
+          const w=j===3?6.3:7.35;
+          for(let n=0;n<3;n++)segment(points[n],points[n+1],w-.44*n,w-.44*(n+1));
+          for(const [n,p] of points.entries())joint(p[0],p[1],n===3?4.1:3);
+        }
+        const thumb=[[-26,24],[mix(-47,-35,curl),mix(10,3,curl)],
+          [mix(-56,-17,curl),mix(-9,-12,curl)],[mix(-66,9,curl),mix(-18,-12,curl)]];
+        for(let j=0;j<3;j++)segment(thumb[j],thumb[j+1],9-j,8-j);
+        for(const p of thumb)joint(...p,3.4);
+        arc(0,4,15,15,0,tau,1.8,.96);
+        joint(0,4,5.2);
+        line([[-29,38],[24,38],[27,49],[16,55],[-22,55],[-29,49],[-29,38]],ink,1.9);
+        for(let j=-3;j<=3;j++)line([[j*6-2,46],[j*6+1,42]],white,1.8,.91);
+      }
     }
   }
   R.Display=Display;

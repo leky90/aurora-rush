@@ -7,8 +7,8 @@
   <meta name="description" content="Aurora Rush · Đua phi thuyền trong hẻm núi, rừng và đường hầm. Lái bằng hai tay, phím hoặc cảm ứng.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Aurora Rush · Đua phi thuyền</title>
-  <link rel="icon" href="mark.svg?v=cockpit-1">
-  <link rel="stylesheet" href="style.css?v=cockpit-1">
+  <link rel="icon" href="mark.svg?v=4a4c46aa5d35">
+  <link rel="stylesheet" href="style.css?v=4a4c46aa5d35">
 </head>
 <body data-mode="home">
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -45,7 +45,7 @@
     </svg>
     <header>
       <h1 class="logo" aria-label="Aurora Rush">
-        <img src="mark.svg?v=cockpit-1" alt="">
+        <img src="mark.svg?v=4a4c46aa5d35" alt="">
         <svg viewBox="0 0 273 27" aria-hidden="true">
           <g fill-rule="evenodd" transform="translate(6 1) skewX(-13)">
             <path fill="white" d="M0 24 11 0h9l11 24h-8l-2-5H10l2-5h7l-4-9-8 19zM31 0h7v15q0 3 3 3h7q3 0 3-3V0h7v16q0 8-8 8H39q-8 0-8-8zm31 0h20q7 0 7 6v4q0 5-6 6l7 8h-9l-9-11h8q2 0 2-2V8q0-2-2-2H69v18h-7zm37 0h13q8 0 8 8v8q0 8-8 8H99q-8 0-8-8V8q0-8 8-8zm2 6q-3 0-3 3v6q0 3 3 3h9q3 0 3-3V9q0-3-3-3zm23-6h20q7 0 7 6v4q0 5-6 6l7 8h-9l-9-11h8q2 0 2-2V8q0-2-2-2h-11v18h-7zm28 24 11-24h9l11 24h-8l-2-5h-11l2-5h7l-4-9-8 19z"/>
@@ -156,6 +156,7 @@
       <button id="touchRoll" class="live" aria-label="Giữ để dựng cánh">90°</button>
       <button id="touchBoost" aria-label="Giữ để tăng tốc" class="live"><svg><use href="#bolt"/></svg></button>
     </section>
+    <div id="preparing" role="status" hidden>Đang chuẩn bị chặng bay…</div>
     <div id="loading">Đang chuẩn bị đường đua…</div>
     <noscript>Hãy bật JavaScript để chạy trò chơi.</noscript>
   </main>
@@ -163,6 +164,14 @@
     <div class="modal-head"><h2 id="panelTitle"></h2>
       <button id="trainHands" hidden><svg><use href="#camera"/></svg><span id="trainHandsText">Lái bằng hai tay</span></button>
       <button class="icon" id="closeBtn" aria-label="Đóng"><svg><use href="#exit"/></svg></button></div>
+    <label id="graphicsRow" class="row" hidden>Đồ họa
+      <select id="graphics">
+        <option value="auto">Tự động · 60 FPS</option>
+        <option value="high">Cao</option>
+        <option value="balanced">Cân bằng</option>
+        <option value="low">Nhẹ</option>
+      </select>
+    </label>
     <section data-page="training" hidden>
       <div id="drillTypes" role="group" aria-label="Kỹ năng cần tập">
         <button data-kind="slalom" aria-pressed="true"><svg viewBox="0 0 44 30"><path d="M7 26 28 19 12 11 34 4m-7-2 7 2-3 7"/><circle cx="8" cy="10" r="3"/><circle cx="34" cy="20" r="3"/></svg>Zíc zắc</button>
@@ -256,18 +265,20 @@
       <button class="link" id="home">Về màn hình chính</button>
     </section>
   </dialog>
-  <script src="src/flight.js?v=cockpit-1"></script>
-  <script src="src/training.js?v=cockpit-1"></script>
-  <script src="src/shaders.js?v=cockpit-1"></script>
-  <script src="src/geometry.js?v=cockpit-1"></script>
-  <script src="src/world.js?v=cockpit-1"></script>
-  <script src="src/cockpit.js?v=cockpit-1"></script>
-  <script src="src/render.js?v=cockpit-1"></script>
-  <script src="src/hand.js?v=cockpit-1"></script>
-  <script src="src/audio.js?v=cockpit-1"></script>
-  <script src="src/console.js?v=cockpit-1"></script>
-  <script src="src/guidance.js?v=cockpit-1"></script>
-  <script src="src/coach.js?v=cockpit-1"></script>
-  <script src="src/main.js?v=cockpit-1"></script>
+  <script src="src/flight.js?v=4a4c46aa5d35"></script>
+  <script src="src/training.js?v=4a4c46aa5d35"></script>
+  <script src="src/shaders.js?v=4a4c46aa5d35"></script>
+  <script src="src/geometry.js?v=4a4c46aa5d35"></script>
+  <script src="src/world.js?v=4a4c46aa5d35"></script>
+  <script src="src/cockpit.js?v=4a4c46aa5d35"></script>
+  <script src="src/chunks.js?v=4a4c46aa5d35"></script>
+  <script src="src/stream.js?v=4a4c46aa5d35"></script>
+  <script src="src/render.js?v=4a4c46aa5d35"></script>
+  <script src="src/hand.js?v=4a4c46aa5d35"></script>
+  <script src="src/audio.js?v=4a4c46aa5d35"></script>
+  <script src="src/console.js?v=4a4c46aa5d35"></script>
+  <script src="src/guidance.js?v=4a4c46aa5d35"></script>
+  <script src="src/coach.js?v=4a4c46aa5d35"></script>
+  <script src="src/main.js?v=4a4c46aa5d35"></script>
 </body>
 </html>
