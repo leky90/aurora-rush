@@ -75,9 +75,6 @@
       }catch(e){this.worker.terminate();throw e;}
     }
     get level(){return this.budget.level;}
-    beginSample(tick){
-      if(this.flight?.tracked)this.worker?.postMessage({action:'sample',id:this.session,captured:performance.timeOrigin+tick});
-    }
     stopFlight(){
       if(!this.flight)return;
       this.worker?.postMessage({action:'stop',id:this.session});
@@ -86,15 +83,19 @@
     drive(race,input,clock,calm,pov,receive,hand=null,loss=null){
       if(!this.canDrive||!this.worker||race.done||race.training&&!race.course?.kind)return false;
       const tracked=!!hand;
-      if(hand?.awaitingFresh)return true;
+      if(hand?.delayedAt!=null)return true;
       const sample=tracked?performance.timeOrigin+hand.sampleTime:null;
       if(this.flight&&this.flight.tracked!==tracked)this.stopFlight();
-      if(tracked&&(!hand.usable||!Number.isFinite(sample)||performance.now()-hand.sampleTime>R.HAND_TTL)){
+      if(tracked&&(!hand.usable||!Number.isFinite(sample))){
         this.stopFlight();
         loss();
         return true; // never fall through to local physics on an invalid sample
       }
       const now=performance.now();
+      if(tracked&&now-hand.sampleTime>R.HAND_TTL){
+        hand.delay();
+        return true;
+      }
       if(this.flight&&now-this.heard>4000){
         this.fail();return false;
       }
@@ -111,10 +112,7 @@
         this.session++;this.heard=now;this.pose=null;
         packet.clock=clock;packet.state=R.raceState(race);
         packet.course=key(race.course);packet.tracked=tracked;
-        if(tracked){
-          packet.guard=hand.lossPort?.();
-          if(hand.pending)packet.captured=performance.timeOrigin+hand.pending.tick;
-        }
+        if(tracked)packet.guard=hand.lossPort?.();
         packet.quality=this.budget.mode;packet.level=this.budget.index;
       }
       packet.id=this.session;

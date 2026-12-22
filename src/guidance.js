@@ -124,7 +124,10 @@
     if(kind==='slalom'&&active&&eta<.65&&c.gates[review.index+1]&&!detail.includes('Kế tiếp')){
       detail+=' · Tiếp '+side(c.gates[review.index+1].x);
     }
-    if(hand.active&&!hand.tracking){
+    if(hand.delayedAt!=null){
+      detail='Chờ hình mới từ camera';
+      error=false;
+    }else if(hand.active&&!hand.tracking){
       detail=hand.points[0]?'Đưa tay phải vào khung':hand.points[1]?'Đưa tay trái vào khung':'Đưa cả hai tay vào khung';
       error=true;
     }else if(hand.active&&pair.some(p=>!p.actual.known)){

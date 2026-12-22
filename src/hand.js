@@ -3,6 +3,7 @@
   const {abs,max,min,hypot}=Math;
   const {clamp,follow,smooth}=R;
   const W=160,H=120,HALF=W/2,HOLD_MS=900;
+  const SIGNAL_TIMEOUT=1600;
   const url=typeof document==='undefined'?null:new URL(document.currentScript.src);
   const anchors=[48,112];
   const dead=(value,threshold)=>abs(value)<=threshold?0:Math.sign(value)*clamp((abs(value)-threshold)/(1-threshold));
@@ -122,6 +123,7 @@
     }
     gesture(index){
       if(!this.active)return this.stream?'Chưa chỉnh':'Tắt';
+      if(this.delayedAt!=null)return 'Chờ hình';
       const point=this.points[index];
       if(!point)return 'Mất dấu';
       if(point.reach===null)return 'Chưa rõ';
@@ -181,8 +183,7 @@
       this.homeSpan=this.points[1].x-this.points[0].x;
       this.active=true;this.seen=now;
     }
-    separated(){
-      const [a,b]=this.points;
+    separated([a,b]){
       if(!a||!b)return true;
       // If foreground is continuous between the centres, the image may be
       // one large object straddling both halves. Wait for a visible gap.
@@ -203,8 +204,8 @@
         delta+=frame[k+1]-this.bg[k+1];
       }
       delta=clamp(delta/48,-24,24);
-      this.points=this.palms.map(p=>p.find(frame,this.bg,delta,!this.active));
-      return this.separated()?this.points:[null,null];
+      const points=this.palms.map(p=>p.find(frame,this.bg,delta,!this.active));
+      return this.separated(points)?points:[null,null];
     }
     process(frame,now){
       if(this.bg)this.accept(this.locate(frame),now);
@@ -247,18 +248,27 @@
     constructor(){this.reset();}
     reset(){
       this.held=false;
+      this.waiting=false;
       this.lostAt=null;
       this.spreadAt=null;
     }
+    get frozen(){return this.held||this.waiting;}
     check(hand,now){
+      if(hand.active&&hand.delayedAt!=null){
+        this.waiting=true;
+        this.spreadAt=null;
+        return now-hand.delayedAt>=SIGNAL_TIMEOUT?'timeout':'delay';
+      }
+      const recovering=this.waiting;
+      this.waiting=false;
       if(!hand.active||!hand.usable){
         this.held=true;
         this.lostAt??=now;
         this.spreadAt=null;
-        return !hand.active||now-this.lostAt>=1600?'stop':'lost';
+        return !hand.active||now-this.lostAt>=SIGNAL_TIMEOUT?'stop':'lost';
       }
       this.lostAt=null;
-      if(!this.held)return 'fly';
+      if(!this.held)return recovering?'recovered':'fly';
       if(hand.launch)this.spreadAt??=now;
       else this.spreadAt=null;
       if(this.spreadAt!==null&&now-this.spreadAt>=450){
@@ -327,6 +337,8 @@
       this.frameStamp=null;
       this.lastSent=null;
       this.sampleTime=-Infinity;
+      this.delayedAt=null;
+      this.confirmAt=-Infinity;
     }
     watchVideo(){
       this.watching=true;
@@ -364,7 +376,7 @@
           this.frameAt=tick;
           if(this.pending||this.starting!==null){value.close();continue;}
           this.submitted=this.acquired=tick;this.stalled=false;
-          this.pending={at:tick,tick};this.onFrameStart?.(tick);
+          this.pending={at:tick,tick};
           const home=this.active?this.palms.map(p=>p.home):null;
           try{this.worker.postMessage({frame:value,home},[value]);}
           catch(e){value.close();this.pending=null;throw e;}
@@ -384,8 +396,17 @@
       this.reader=null;
       reader.cancel().catch(()=>{}).finally(()=>reader.releaseLock());
     }
-    get awaitingFresh(){
-      return this.usable&&this.pending?.tick>this.sampleTime&&performance.now()-this.sampleTime>R.HAND_TTL;
+    // A deadline is not a detector verdict. Disarm every command until
+    // two distinct, timely images have confirmed the pair again.
+    delay(){
+      if(!this.usable)return;
+      this.delayedAt=this.sampleTime;
+      this.confirmAt=-Infinity;
+      this.points=[null,null];
+      this.closed.fill(false);this.candidate.fill(null);
+      for(const d of this.offsets)d.x=d.y=0;
+      this.release();
+      this.onSample?.();
     }
     lossPort(){
       if(!this.worker||typeof MessageChannel==='undefined')return null;
@@ -399,6 +420,25 @@
       }
     }
     accept(points,now){
+      // Even a late negative observation must latch a loss. A late positive
+      // must never steer or re-arm, including after a blocked window RAF.
+      if(points.every(p=>p&&p.reach!==null)){
+        const tick=performance.now();
+        if(this.usable&&tick-this.sampleTime>R.HAND_TTL)this.delay();
+        if(!this.bg||tick-this.acquired>R.HAND_TTL)return;
+        if(this.delayedAt!==null){
+          if(tick-this.delayedAt>=SIGNAL_TIMEOUT){
+            this.onSample?.(); // apply the timeout before a late recovery
+            if(!this.active)return;
+          }
+          if(this.acquired<=this.confirmAt)return;
+          if(this.acquired-this.confirmAt>R.HAND_TTL){
+            this.confirmAt=this.acquired;
+            return;
+          }
+        }
+      }
+      this.delayedAt=null;
       super.accept(points,now);
       if(!this.active)return;
       // Use acquisition time, never the last UI heartbeat.
@@ -430,9 +470,9 @@
               return;
             }
             if(!this.pending)return;
-            const {at,tick}=this.pending;
+            const {at}=this.pending;
             this.pending=null;
-            if(this.stalled||performance.now()-tick>R.HAND_TTL||!this.live()){
+            if(this.stalled||!this.connected()){
               this.invalidate(at);return;
             }
             // Retain only calibration parameters for the synchronous fallback.
@@ -448,12 +488,13 @@
       }
       return true;
     }
-    live(){
+    connected(){
       const v=this.video,t=this.stream?.getVideoTracks()[0];
-      return !!t&&t.readyState==='live'&&!t.muted&&t.enabled&&!v.paused&&!v.ended&&v.readyState>=2;
+      return !!t&&t.readyState==='live'&&!t.muted&&t.enabled&&!v.paused&&!v.ended;
     }
-    invalidate(now){
-      this.stalled=true;
+    live(){return this.connected()&&this.video.readyState>=2;}
+    invalidate(now,stalled=true){
+      this.stalled=stalled;
       this.accept([null,null],now);
     }
     update(now,decoded=false){
@@ -468,14 +509,14 @@
       const stamp=v.getVideoPlaybackQuality?.().totalVideoFrames||v.currentTime;
       if(!this.reader&&stamp!==this.frameStamp){this.frameStamp=stamp;this.frameAt=tick;}
       const pendingAge=this.pending?tick-this.pending.tick:0;
-      if(!this.live()||tick-this.frameAt>R.HAND_TTL||pendingAge>R.HAND_TTL){
-        // Stop flight at the input deadline. A slow worker may recover, but
-        // a late reply from it is rejected and cannot start a new session.
-        if(pendingAge>1000)this.endWorker();
+      if(!this.connected()){
         if(!this.stalled)this.invalidate(now);
         return;
       }
-      if(this.usable&&!this.awaitingFresh&&tick-this.sampleTime>R.HAND_TTL)this.invalidate(now);
+      if(this.usable&&tick-this.sampleTime>R.HAND_TTL)this.delay();
+      // Don't discard a delayed negative verdict while a live race waits.
+      if(pendingAge>SIGNAL_TIMEOUT)this.endWorker();
+      if(!this.bg||v.readyState<2||tick-this.frameAt>R.HAND_TTL)return;
       if(this.reader||this.pending||stamp===this.lastSent)return;
       // A 30 Hz track can cross the former 30 ms throttle by one display
       // tick. Never discard a newly decoded frame solely for arriving early.
@@ -485,7 +526,7 @@
       // There can be only one frame in flight. The next update takes the
       // latest available image, never a queued backlog of past steering.
       const home=this.active?this.palms.map(p=>p.home):null;
-      this.pending={at:now,tick};this.onFrameStart?.(tick);
+      this.pending={at:now,tick};
       if(this.nativeFrames){
         let frame;
         try{

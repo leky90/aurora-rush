@@ -573,7 +573,12 @@ body:not([data-mode="home"]) #practice{display:none}
 #holdResume{margin-top:14px;font-size:14px;padding-block:12px}
 #holdResume:disabled{display:none}
 .holding :is(#count,#cue,#announcer,#pointer,#sight){visibility:hidden}
-.holding .shade{background:#00122160}
+.holding:not(.waiting-image) .shade{background:#00122160}
+.waiting-image #handHold{
+  top:31%;padding:10px 16px;border-top-color:var(--ice);pointer-events:none;
+}
+.waiting-image #holdTitle{color:var(--ice);font-size:17px}
+.waiting-image #holdTip{margin-top:3px;font-size:13px}
 #resumeLabel{white-space:normal;line-height:1.2}
 @media(max-width:1000px){
   #viewBtn,#handBtn .hand-label{font-size:13px;padding:8px 11px}

@@ -51,13 +51,6 @@
       renderer.budget.select(message.quality);
       renderer.budget.index=message.level;
       this.control(message);
-      this.beginSample(message.captured);
-    }
-    beginSample(captured){
-      // Only a real in-flight image can defer the *loss verdict*. It can
-      // never authorize the simulation to move past an expired sample.
-      if(this.tracked&&!this.blocked&&Number.isFinite(captured)&&captured>this.sample&&
-          this.pendingSample==null)this.pendingSample=captured;
     }
     block(){
       if(!this.tracked||this.blocked)return;
@@ -73,7 +66,6 @@
         if(sample<this.sample)return;
         if(sample>this.sample&&stamp-this.sample>HAND_TTL)this.previous=null;
         this.sample=sample;
-        if(sample>=this.pendingSample)this.pendingSample=null;
       }
       if(this.race.training&&Number.isFinite(pace)){
         this.race.pace=R.trainingPace(pace);
@@ -88,11 +80,11 @@
       const {renderer,race,simulation}=this;
       if(race.done||this.blocked)return false;
       // Ordinary UI heartbeats must never extend the life of a hand sample.
-      // A missed sensor deadline is latched; only an explicit resume starts a new session.
+      // Park on expiry, even if the window is blocked. Only a detector loss
+      // (guard channel) latches block(). No elapsed time is replayed on return.
       if(this.tracked&&(!Number.isFinite(this.sample)||wallNow-this.sample>HAND_TTL)){
         this.previous=null;
-        if(this.pendingSample>this.sample&&wallNow-this.pendingSample<=HAND_TTL)return true;
-        this.block();return false;
+        return true;
       }
       // Real input must stay live. Never replay a stale steering command
       // while the tab is suspended or the UI no longer supplies updates.

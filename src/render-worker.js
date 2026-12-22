@@ -39,10 +39,6 @@ self.onmessage=({data})=>{
       ticket=self.requestAnimationFrame(animate);
       return;
     }
-    if(data.action==='sample'){
-      if(data.id===flight?.id)flight.beginSample(data.captured);
-      return;
-    }
     if(data.action==='control'){
       if(data.id===flight?.id)flight.control(data);
       return;
