@@ -2,19 +2,17 @@
 const revision=self.location.search;
 importScripts(...['flight','training','shaders','geometry','world','cockpit','chunks','stream','visibility','timing','race-loop','render']
   .map(name=>name+'.js'+revision));
-const courses=new Map([['race',Rush.raceCourse]]);
-for(const {segments} of Object.values(Rush.drills))for(const course of segments)
-  courses.set(course.kind+'/'+course.index,course);
-let renderer,frames=0,flight=null,ticket=null;
+let renderer,frames=0,flight=null,ticket=null,guard=null;
 const canDrive=typeof self.requestAnimationFrame==='function';
 function halt(){
   if(ticket!==null)self.cancelAnimationFrame(ticket);
+  guard?.close();guard=null;
   ticket=null;flight=null;
 }
 function animate(ts){
   ticket=null;
   try{
-    if(flight?.tick(performance.timeOrigin+ts))ticket=self.requestAnimationFrame(animate);
+    if(flight?.tick(performance.timeOrigin+ts,performance.timeOrigin+performance.now()))ticket=self.requestAnimationFrame(animate);
   }catch(e){
     halt();console.error(e);self.postMessage({failure:true});
   }
@@ -26,11 +24,23 @@ self.onmessage=({data})=>{
       data.surface.addEventListener('webglcontextlost',()=>self.postMessage({failure:true}));
       return;
     }
-    if(data.action==='stop'){halt();return;}
+    if(data.action==='stop'){if(!flight||data.id===flight.id)halt();return;}
     if(data.action==='start'){
       halt();
       flight=new Rush.RaceLoop(renderer,data,reply=>self.postMessage(reply));
+      if(data.guard){
+        // A loss-only channel bypasses the page event loop. Never advance
+        // another physics step after this detector signals loss.
+        const owner=flight;
+        guard=data.guard;
+        guard.onmessage=()=>{if(owner===flight)owner.block();};
+        guard.onmessageerror=guard.onmessage;
+      }
       ticket=self.requestAnimationFrame(animate);
+      return;
+    }
+    if(data.action==='sample'){
+      if(data.id===flight?.id)flight.beginSample(data.captured);
       return;
     }
     if(data.action==='control'){
@@ -40,8 +50,8 @@ self.onmessage=({data})=>{
     const {pose,course,preview,generation,size,level}=data;
     if(size)renderer.resize(...size);
     renderer.budget.index=level;
-    const track=courses.get(course);
-    const ready=renderer.prepare(data.z,track,courses.get(preview));
+    const track=Rush.courseFor(course);
+    const ready=renderer.prepare(data.z,track,preview?Rush.courseFor(preview):null);
     if(ready&&pose){
       pose.ship.course=track;
       renderer.render(pose.ship,pose.time,pose.demo,pose.calm,pose.pov);

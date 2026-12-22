@@ -14,8 +14,8 @@
     return pose;
   }
 
-  // Practice and tracked-hand flights send render-only poses. Manual races
-  // transfer physics ownership. Neither path sends camera or landmark data.
+  // Only high-level commands and training feedback labels cross this boundary.
+  // Countdown, preview and held poses still use render-only snapshots.
   class RenderThread {
     constructor(canvas,onFailure){
       this.canvas=canvas;
@@ -37,6 +37,14 @@
       this.worker.onmessage=({data})=>{
         if(!this.worker)return;
         if(data.failure){this.fail();return;}
+        if(data.lost!==undefined){
+          if(this.flight?.tracked&&this.session===data.lost){
+            const loss=this.flight.loss;
+            this.stopFlight();
+            loss();
+          }
+          return;
+        }
         if(data.flight!==undefined){
           if(this.flight&&this.session===data.flight&&!document.hidden){
             this.heard=performance.now();
@@ -67,32 +75,51 @@
       }catch(e){this.worker.terminate();throw e;}
     }
     get level(){return this.budget.level;}
+    beginSample(tick){
+      if(this.flight?.tracked)this.worker?.postMessage({action:'sample',id:this.session,captured:performance.timeOrigin+tick});
+    }
     stopFlight(){
       if(!this.flight)return;
-      this.worker?.postMessage({action:'stop'});
+      this.worker?.postMessage({action:'stop',id:this.session});
       this.flight=null;this.previous=0;this.counted=this.completed;
     }
-    drive(race,input,clock,calm,pov,receive){
-      if(!this.canDrive||!this.worker||race.training||race.done)return false;
+    drive(race,input,clock,calm,pov,receive,hand=null,loss=null){
+      if(!this.canDrive||!this.worker||race.done||race.training&&!race.course?.kind)return false;
+      const tracked=!!hand;
+      if(hand?.awaitingFresh)return true;
+      const sample=tracked?performance.timeOrigin+hand.sampleTime:null;
+      if(this.flight&&this.flight.tracked!==tracked)this.stopFlight();
+      if(tracked&&(!hand.usable||!Number.isFinite(sample)||performance.now()-hand.sampleTime>R.HAND_TTL)){
+        this.stopFlight();
+        loss();
+        return true; // never fall through to local physics on an invalid sample
+      }
       const now=performance.now();
       if(this.flight&&now-this.heard>4000){
         this.fail();return false;
       }
       const {dx,dy,aim,brake,thrust,roll}=input;
       const held=this.flight,prior=held?.input;
-      if(held&&!this.size&&now-held.sent<48&&calm===held.calm&&pov===held.pov&&
+      if(held&&!this.size&&sample===held.sample&&race.pace===held.pace&&now-held.sent<48&&calm===held.calm&&pov===held.pov&&
           prior.dx===dx&&prior.dy===dy&&prior.aim?.x===aim?.x&&prior.aim?.y===aim?.y&&
           prior.brake===brake&&prior.thrust===thrust&&prior.roll===roll)return true;
-      const packet={action:held?'control':'start',input:{dx,dy,aim,brake,thrust,roll},
+      const command={dx,dy,aim:aim?{x:aim.x,y:aim.y}:null,brake,thrust,roll};
+      if(tracked&&race.training&&input.pose)command.pose=input.pose.slice(0,2);
+      const packet={action:held?'control':'start',input:command,sample,pace:race.pace,
         stamp:performance.timeOrigin+now,calm,pov,size:this.size};
       if(!held){
         this.session++;this.heard=now;this.pose=null;
         packet.clock=clock;packet.state=R.raceState(race);
+        packet.course=key(race.course);packet.tracked=tracked;
+        if(tracked){
+          packet.guard=hand.lossPort?.();
+          if(hand.pending)packet.captured=performance.timeOrigin+hand.pending.tick;
+        }
         packet.quality=this.budget.mode;packet.level=this.budget.index;
       }
       packet.id=this.session;
-      this.flight={input:packet.input,sent:now,calm,pov,receive};
-      this.worker.postMessage(packet);this.size=null;
+      this.flight={input:packet.input,sent:now,calm,pov,receive,tracked,sample,pace:race.pace,loss};
+      this.worker.postMessage(packet,packet.guard?[packet.guard]:[]);this.size=null;
       return true;
     }
     resize(){

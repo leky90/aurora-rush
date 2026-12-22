@@ -294,6 +294,7 @@
     }
     // The next action may come entirely from the camera.
     synth.unlock();
+    hand.watchVideo();
     camStep=1;
     $('sampleTargets').hidden=$('alignmentStatus').hidden=false;
     setText('camGuide','Bước 2 / 2 · Xòe các ngón hướng lên, đặt hai lòng bàn tay vào hai vòng tròn và giữ yên khoảng 1 giây.');
@@ -420,9 +421,13 @@
     if(e.code==='Escape'||e.code==='KeyP')pause();
     forwardKeys();
   });
+  function sendFlight(input){
+    return renderer.drive?.(race,input,clock,calm,cockpit,receiveFlight,
+      requiresHands?hand:null,handTimedOut);
+  }
   function forwardKeys(){
-    if(renderer?.flight&&!panel.open&&!requiresHands&&!hand.active&&!document.hidden)
-      renderer.drive(race,controls(),clock,calm,cockpit,receiveFlight);
+    if(renderer?.flight&&!panel.open&&!hold.held&&!document.hidden)
+      sendFlight(controls());
   }
   window.addEventListener('keyup',e=>{keys.delete(e.code);forwardKeys();});
   window.addEventListener('blur',()=>{clearControls();if(!document.hidden)pause();});
@@ -490,10 +495,10 @@
     $('wings').setAttribute('transform','rotate('+(-degrees)+' 22 22)');
     if(cockpit)$('horizon').setAttribute('transform','rotate('+(degrees*(calm?.20:1))+')');
     setText('degrees',Math.round(Math.abs(degrees))+'°');
-    const title=brake?(brake<0?'Phanh trái':'Phanh phải'):surge>0?'Bứt tốc':edge?'Dựng cánh':boosting?'Tăng tốc':'';
+    const title=hold.held?'Tạm dừng':brake?(brake<0?'Phanh trái':'Phanh phải'):surge>0?'Bứt tốc':edge?'Dựng cánh':boosting?'Tăng tốc':'';
     setText('maneuver',title);
     $('attitude').classList.toggle('tilted',Math.abs(degrees)>70);
-    $('attitude').classList.toggle('braking',!!brake);
+    $('attitude').classList.toggle('braking',!hold.held&&!!brake);
     const turn=race.course.hairpins[race.turnIndex];
     const slot=hazard?.slot&&(race.training||hazard.z-z<=535);
     const cue=$('cue');
@@ -532,7 +537,7 @@
     const demo=mode==='home';
     const {stage,rank,hits,z,y,x,charge}=race;
     const pose=demo?previewShip:race;
-    const {boosting}=pose;
+    const boosting=!hold.held&&pose.boosting;
     if(stage!==previousStage){
       setText('zone',stages[stage]);previousStage=stage;
       $('biome').setAttribute('href',['#mountain','#forest','#tunnel','#flag'][stage]);
@@ -587,8 +592,8 @@
       const isClosed=hand.active?status==='Nắm':boosting||pose.brake===(i?1:-1);
       grip.classList.toggle('fist',isClosed);
       grip.classList.toggle('uncertain',hand.active&&!['Xòe','Nắm'].includes(status));
-      grip.classList.toggle('roll',!!pose.edge);
-      const fallback=pose.brake===(i?1:-1)?'Phanh':boosting?'Tăng tốc':pose.edge?'90°':hand.stream?'Chỉ xem':'';
+      grip.classList.toggle('roll',!hold.held&&!!pose.edge);
+      const fallback=hold.held?'':pose.brake===(i?1:-1)?'Phanh':boosting?'Tăng tốc':pose.edge?'90°':hand.stream?'Chỉ xem':'';
       setText('gesture'+side,hand.active?status:fallback);
       const direction=Math.round(Math.atan2(offsetY,offsetX)*4/Math.PI);
       setText('height'+side,hand.active&&hand.points[i]&&Math.hypot(offsetX,offsetY)>5?'→↘↓↙←↖↑↗'[(direction+8)%8]:'');
@@ -615,18 +620,30 @@
     }
   }
   function releaseHold(){
-    resetHold();previous=0;clearControls();
+    resetHold();previous=0;clearControls();simulation.reset(race);
     synth.event('button');
     inform('Tiếp tục',.5);
   }
   $('holdResume').onclick=()=>{
     hand.update(performance.now());
-    if(hold.held&&hand.usable)releaseHold();
+    if(hold.held&&hand.usable&&!hand.awaitingFresh)releaseHold();
   };
   function freezeForHands(now){
     if(!requiresHands||(mode!=='race'&&mode!=='count'))return false;
+    if(hand.awaitingFresh){
+      previous=0;hold.spreadAt=null;
+      return true;
+    }
+    const wasHeld=hold.held;
     const state=hold.check(hand,now);
     if(state==='fly')return false;
+    if(!wasHeld||renderer?.flight){
+      renderer?.stopFlight?.();
+      // Keep the last acknowledged state and discard in-flight snapshots.
+      simulation.reset(race);
+      previousDrawNeeded=true;
+      freshInstruments=true;
+    }
     if(state==='resume'){releaseHold();return true;}
     if(state==='stop'){
       disconnect();
@@ -646,9 +663,26 @@
     return true;
   }
   let freshInstruments=true;
+  function handTimedOut(){
+    if(requiresHands&&hand.active&&!hold.held)hand.invalidate(performance.now());
+  }
+  hand.onFrameStart=tick=>renderer?.beginSample?.(tick);
+  hand.onSample=()=>{
+    if(!requiresHands||panel.open||document.hidden||!['race','count'].includes(mode))return;
+    // Latch even a one-sample loss, without waiting for the window's next RAF.
+    if(!hand.usable){
+      freezeForHands(performance.now());
+      return;
+    }
+    if(!hold.held&&renderer.flight)sendFlight(controls());
+  };
+  coach.onPace=forwardKeys;
   function receiveFlight({state,events,clock:renderTime}){
     freshInstruments=true;
-    Object.assign(race,state);clock=renderTime;
+    R.applyRaceState(race,state);
+    // The picker may have changed while this packet was crossing threads.
+    if(race.training)race.pace=coach.pace;
+    clock=renderTime;
     for(const [name,side] of events)event(name,side);
   }
   function frame(now){
@@ -684,9 +718,7 @@
         if(count<=0){change('race');event('go');}
       }else if(mode==='race'&&!panel.open){
         const input=controls();
-        // Training and camera control keep the synchronous hand-loss gate.
-        const independent=!race.training&&!requiresHands&&!hand.active&&!race.done&&
-          renderer.drive?.(race,input,clock,calm,cockpit,receiveFlight);
+        const independent=!race.done&&sendFlight(input);
         if(!independent){
           renderer.stopFlight?.();
           if(!race.done)simulation.advance(dt,input);
@@ -697,13 +729,13 @@
       synth.update(race,panel.open?'pause':mode);
       if(mode==='race'&&!renderer.completedStats)renderer.budget.sample(raw,renderer.timer.ms.total);
     }
-    if(ready&&!renderer.flight&&(previousDrawNeeded||(!panel.open&&!frozen&&(mode!=='home'||now-lastRender>31)))){
+    if(ready&&!renderer.flight&&(previousDrawNeeded||(!panel.open&&!frozen&&!hold.held&&(mode!=='home'||now-lastRender>31)))){
       lastRender=now;
       renderer.render(mode==='home'?previewShip:mode==='race'?simulation.view:race,clock,mode==='home',calm,cockpit);
       previousDrawNeeded=false;
     }
     if(frozen&&renderer.completedStats)renderer.previous=0;
-    renderer.flush?.(mode==='race'&&!panel.open&&!frozen,now);
+    renderer.flush?.(mode==='race'&&!panel.open&&!frozen&&!hold.held,now);
     // Refresh the instruments at most once per 60 Hz tick. Input and the
     // lost-hand interlock still run on every animation callback.
     const reduce=renderer.level<=.84;

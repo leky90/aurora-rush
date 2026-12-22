@@ -16,6 +16,7 @@ globalThis.Rush = {};
       return state / 4294967296;
     };
   }
+  const HAND_TTL=200; // maximum age of a paired input sample in milliseconds
   const LENGTH = 18600, START_FOREST = 6400, START_TUNNEL = 12800, EXIT = 17400;
   const stages = ['Hẻm Đá Đỏ', 'Rừng Ngọc Bích', 'Đường hầm Ion', 'Cổng bình minh'];
   const stageAt = z => z < START_FOREST ? 0 : z < START_TUNNEL ? 1 : z < EXIT ? 2 : 3;
@@ -242,6 +243,6 @@ globalThis.Rush = {};
       this.rank = rank;
     }
   }
-  Object.assign(R, { clamp, mix, smooth, follow, random, LENGTH, raceCourse, trainingPace, gates, obstacles, slots, zigzags, hairpins,
+  Object.assign(R, { HAND_TTL, clamp, mix, smooth, follow, random, LENGTH, raceCourse, trainingPace, gates, obstacles, slots, zigzags, hairpins,
     hull, clearance, bend, center, slope, stages, stageAt, forest, underground, START_FOREST, START_TUNNEL, EXIT, Race, formatTime });
 })(Rush);

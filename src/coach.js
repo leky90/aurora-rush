@@ -79,6 +79,7 @@
       this.pace=R.trainingPace(this.pace+delta);
       this.race.pace=this.pace;
       if(this.race.time===0)this.race.speed=this.pace;
+      if(delta)this.onPace?.();
       write('paceValue',String(this.pace));
       $('paceDown').disabled=this.pace<=200;
       $('paceUp').disabled=this.pace>=1200;

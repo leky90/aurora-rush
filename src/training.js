@@ -62,7 +62,7 @@
     constructor(course){
       this.course=course;
       this.targets=course.kind==='slalom'?course.gates:course.kind==='brake'?course.hairpins:course.obstacles;
-      this.index=0;this.entries=[];this.hits=0;this.crashes=0;
+      this.index=0;this.entries=[];this.hits=0;this.crashes=0;this.waitingFor=null;
       this.resetApproach();
     }
     resetApproach(){
@@ -90,8 +90,9 @@
       this.crashes=r.crashes;
       if(!target){
         // A command after the crossing cannot retroactively count as a hit.
-        if(this.waitingFor&&this.waitingFor.test(r,input)){
-          const {item,verb,z}=this.waitingFor;
+        const late=this.waitingFor;
+        if(late&&(late.side===0?!!r.edge:r.brake===late.side)){
+          const {verb,z}=late,item=this.entries[late.index];
           item.observation=verb+' muộn '+metres(r.z-z)+' sau mốc.';
           item.pose=input.pose;item.poseTime=r.time;
           this.waitingFor=null;
@@ -179,9 +180,9 @@
           reason=(this.lastBrake<4?'Phanh muộn. ':'Nhả quá sớm. ')+'Chỉ giữ đúng '+seconds(r.timedBrake)+' / 0,13 s.';
         }else reason='Không ghi nhận phanh '+side+' trong 165 m cuối.';
       }
-      const item=this.note(r,t.z,where,ok,reason,fix,pose);
+      this.note(r,t.z,where,ok,reason,fix,pose);
       if(!ok&&this.firstBrake===null&&!r.wrongBrake&&!this.boostTime){
-        this.waitingFor={item,verb:'Bắt đầu phanh '+side,z:t.z,test:state=>state.brake===t.side};
+        this.waitingFor={index:this.entries.length-1,verb:'Bắt đầu phanh '+side,z:t.z,side:t.side};
       }
     }
     slot(r,p,input){
@@ -202,9 +203,9 @@
           fix='Một tay nâng cao, tay kia hạ thấp. Giữ góc 85–90° đến khi qua khe.';
         }else fix='Góc đã đủ. Dịch cả hai tay sang '+sideName(-dx)+' để căn giữa khe.';
       }
-      const item=this.note(r,p.z,name,ok,reason,fix,sample);
+      this.note(r,p.z,name,ok,reason,fix,sample);
       if(!ok&&this.edgeStart===null&&pass.result!=='bypass'){
-        this.waitingFor={item,verb:'Bắt đầu dựng cánh',z:p.z,test:state=>!!state.edge};
+        this.waitingFor={index:this.entries.length-1,verb:'Bắt đầu dựng cánh',z:p.z,side:0};
       }
     }
   }

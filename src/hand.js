@@ -294,7 +294,11 @@
       this.stream=stream;
       this.frameStamp=null;
       this.frameAt=performance.now();
-      stream.getVideoTracks()[0].onended=()=>{
+      const track=stream.getVideoTracks()[0];
+      track.onmute=()=>{
+        if(key===this.session&&this.active)this.invalidate(performance.now());
+      };
+      track.onended=()=>{
         if(key===this.session){this.stop();this.onLoss('Camera đã ngắt. Bạn có thể tiếp tục bằng phím.');}
       };
       this.video.srcObject=stream;
@@ -314,14 +318,95 @@
       return this.ctx.getImageData(0,0,W,H).data;
     }
     reset(){
+      if(this.videoRequest!=null)this.video.cancelVideoFrameCallback?.(this.videoRequest);
+      this.videoRequest=null;this.watching=false;
       this.endWorker();
       super.reset();
       this.stalled=false;
       this.submitted=-Infinity;
       this.frameStamp=null;
       this.lastSent=null;
+      this.sampleTime=-Infinity;
+    }
+    watchVideo(){
+      this.watching=true;
+      if(this.starting!==null||this.reader||this.videoRequest!=null)return;
+      // Read the existing local video track directly when the browser
+      // supports it. Hidden previews and slow compositing cannot queue frames.
+      if(this.worker&&this.nativeFrames&&typeof MediaStreamTrackProcessor==='function'){
+        try{
+          const track=this.stream.getVideoTracks()[0];
+          const source=new MediaStreamTrackProcessor({track,maxBufferSize:1});
+          this.reader=source.readable.getReader();
+          this.frameAt=performance.now();
+          this.readFrames(this.reader);
+          return;
+        }catch{ /* Decoded-video callbacks and polling remain available. */ }
+      }
+      if(!this.video.requestVideoFrameCallback)return;
+      const session=this.session;
+      const frame=now=>{
+        if(session!==this.session||!this.bg)return;
+        // Sample the latest decoded image without waiting for a game redraw.
+        // Keep the RAF watchdog active when no video callbacks arrive.
+        this.videoRequest=this.video.requestVideoFrameCallback(frame);
+        this.update(now,true);
+      };
+      this.videoRequest=this.video.requestVideoFrameCallback(frame);
+    }
+    async readFrames(reader){
+      try{
+        while(this.reader===reader){
+          const {done,value}=await reader.read();
+          if(done)break;
+          if(this.reader!==reader||!this.live()){value.close();continue;}
+          const tick=performance.now();
+          this.frameAt=tick;
+          if(this.pending||this.starting!==null){value.close();continue;}
+          this.submitted=this.acquired=tick;this.stalled=false;
+          this.pending={at:tick,tick};this.onFrameStart?.(tick);
+          const home=this.active?this.palms.map(p=>p.home):null;
+          try{this.worker.postMessage({frame:value,home},[value]);}
+          catch(e){value.close();this.pending=null;throw e;}
+        }
+      }catch{ /* Switch back to decoded video if the stream cannot be read. */ }
+      finally{
+        if(this.reader===reader){
+          this.endReader();this.nativeFrames=false;
+          if(this.active)this.invalidate(performance.now());
+          if(this.bg)this.watchVideo();
+        }
+      }
+    }
+    endReader(){
+      if(!this.reader)return;
+      const reader=this.reader;
+      this.reader=null;
+      reader.cancel().catch(()=>{}).finally(()=>reader.releaseLock());
+    }
+    get awaitingFresh(){
+      return this.usable&&this.pending?.tick>this.sampleTime&&performance.now()-this.sampleTime>R.HAND_TTL;
+    }
+    lossPort(){
+      if(!this.worker||typeof MessageChannel==='undefined')return null;
+      const {port1,port2}=new MessageChannel();
+      try{
+        this.worker.postMessage({guard:port1},[port1]);
+        return port2;
+      }catch{
+        port1.close();port2.close();
+        return null;
+      }
+    }
+    accept(points,now){
+      super.accept(points,now);
+      if(!this.active)return;
+      // Use acquisition time, never the last UI heartbeat.
+      this.sampleTime=this.usable?this.acquired:-Infinity;
+      this.onSample?.();
     }
     endWorker(){
+      this.endReader();
       this.worker?.terminate();
       this.worker=null;
       this.starting=null;
@@ -341,12 +426,13 @@
             if(data.ready){
               this.nativeFrames=this.nativeFrames&&data.native;
               this.starting=null;
+              if(this.watching)this.watchVideo();
               return;
             }
             if(!this.pending)return;
             const {at,tick}=this.pending;
             this.pending=null;
-            if(this.stalled||performance.now()-tick>300||!this.live()){
+            if(this.stalled||performance.now()-tick>R.HAND_TTL||!this.live()){
               this.invalidate(at);return;
             }
             // Retain only calibration parameters for the synchronous fallback.
@@ -370,30 +456,36 @@
       this.stalled=true;
       this.accept([null,null],now);
     }
-    update(now){
+    update(now,decoded=false){
       if(!this.bg)return;
       const v=this.video,tick=performance.now();
       // Worker import time is not frame age. A delayed startup can use the
-      // local fallback but the 300 ms freshness limit for live input stays.
+      // local fallback but does not extend the deadline for live input.
       if(this.starting!==null){
         if(tick-this.starting<3500)return;
         this.endWorker();
       }
       const stamp=v.getVideoPlaybackQuality?.().totalVideoFrames||v.currentTime;
-      if(stamp!==this.frameStamp){this.frameStamp=stamp;this.frameAt=tick;}
-      if(!this.live()||tick-this.frameAt>300||this.pending&&tick-this.pending.tick>300){
-        // Do not let a late reply revive the ship after disconnect or pause.
-        if(this.pending)this.endWorker();
+      if(!this.reader&&stamp!==this.frameStamp){this.frameStamp=stamp;this.frameAt=tick;}
+      const pendingAge=this.pending?tick-this.pending.tick:0;
+      if(!this.live()||tick-this.frameAt>R.HAND_TTL||pendingAge>R.HAND_TTL){
+        // Stop flight at the input deadline. A slow worker may recover, but
+        // a late reply from it is rejected and cannot start a new session.
+        if(pendingAge>1000)this.endWorker();
         if(!this.stalled)this.invalidate(now);
         return;
       }
-      if(this.pending||now-this.submitted<30||stamp===this.lastSent)return;
-      this.lastSent=stamp;this.submitted=now;this.stalled=false;
+      if(this.usable&&!this.awaitingFresh&&tick-this.sampleTime>R.HAND_TTL)this.invalidate(now);
+      if(this.reader||this.pending||stamp===this.lastSent)return;
+      // A 30 Hz track can cross the former 30 ms throttle by one display
+      // tick. Never discard a newly decoded frame solely for arriving early.
+      if(!decoded&&now-this.submitted<30)return;
+      this.lastSent=stamp;this.submitted=now;this.stalled=false;this.acquired=tick;
       if(!this.worker){this.process(this.sample(),now);return;}
       // There can be only one frame in flight. The next update takes the
       // latest available image, never a queued backlog of past steering.
       const home=this.active?this.palms.map(p=>p.home):null;
-      this.pending={at:now,tick};
+      this.pending={at:now,tick};this.onFrameStart?.(tick);
       if(this.nativeFrames){
         let frame;
         try{
@@ -411,7 +503,7 @@
       this.session++;
       this.stalled=false;
       this.reset();
-      if(this.stream)for(const track of this.stream.getTracks()){track.onended=null;track.stop();}
+      if(this.stream)for(const track of this.stream.getTracks()){track.onended=track.onmute=null;track.stop();}
       this.stream=null;
       this.video.srcObject=null;
       this.ctx.clearRect(0,0,W,H);
