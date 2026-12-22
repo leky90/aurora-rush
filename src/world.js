@@ -24,6 +24,12 @@
     let prev=bank(start);
     for(let i=1;i<=20;i++) {
       const z=start+i*10, row=bank(z), f=forest(z);
+      if(m.banks&&i%3===0){
+        for(const [a,b] of [[3,7],[4,7],[5,7]]){
+          const y=Math.min(...row.slice(a,b+1).map(point=>point[1]));
+          m.banks.push(Math.min(row[a][0],row[b][0]),Math.max(row[a][0],row[b][0]),z,y);
+        }
+      }
       for(let j=0;j<row.length-1;j++){
         const c=tone(blend(j<3?[.76,.476,.298]:limestone,j<4?[.217,.302,.102]:slate,f),.88+rnd()*.24);
         m.tri(prev[j],prev[j+1],row[j+1],c,f>.45?2:1);
@@ -105,7 +111,15 @@
   }
   function propModel(kind,lod){
     const m=new Mesh(),rnd=random(927);
-    if(kind==='pine')pine(m,rnd,0,0,0,10,lod);
+    if(kind==='pine'&&lod===2){
+      // At distance the silhouette is more important than individual needles.
+      m.tri([-.16,-1,0],[.16,-1,0],[0,5,0],[.17,.13,.07],13);
+      for(let i=0;i<3;i++){
+        const w=2.5-.51*i,y=1.4+i*2;
+        m.tri([-w,y,0],[0,y+.35,0],[.16,y+4.6,0],[.109,.25,.08],13);
+        m.tri([0,y+.35,0],[w,y,0],[.16,y+4.6,0],[.176,.36,.135],13);
+      }
+    }else if(kind==='pine')pine(m,rnd,0,0,0,10,lod);
     else stoneModel(m,rnd,kind==='cliff',lod);
     return m;
   }

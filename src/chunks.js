@@ -8,7 +8,7 @@
       this.bytes=new Uint8Array(8192*20);
       this.pos=new Float32Array(this.bytes.buffer);
       this.count=0;
-      this.front=[];
+      this.banks=[];this.front=[];
       this.sides=[];
       this.low=[Infinity,Infinity,Infinity];
       this.high=[-Infinity,-Infinity,-Infinity];
@@ -60,7 +60,7 @@
         }
         props.push({kind,values,box:[...lo,...hi]});
       }
-      return {vertices:this.bytes.slice(0,this.count*20),indices,farCount:this.front.length,
+      return {vertices:this.bytes.slice(0,this.count*20),indices,banks:new Float32Array(this.banks),farCount:this.front.length,
               box:[...this.low,...this.high],props};
     }
   }

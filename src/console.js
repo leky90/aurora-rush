@@ -17,8 +17,17 @@
         return {layer,key:''};
       });
       this.last=0;
+      this.lastPose='';
     }
-    paint(t,x,y,hands,burn,rest=false,brake=0,edge=0){
+    paint(t,x,y,hands,burn,rest=false,brake=0,edge=0,lean=false){
+      // Under load reuse the complete canvas while the pilot holds still.
+      // A sensor/command change or finger animation always invalidates it.
+      if(lean&&!hands&&!rest){
+        const pose=[Math.round(x*90),Math.round(y*90),burn,brake,edge].join('/');
+        const atRest=this.curls.every((v,i)=>Math.abs(v-Number(!!burn||brake===(i?1:-1)))<.007);
+        if(this.lastPose===pose&&atRest&&t-this.last<.10)return;
+        this.lastPose=pose;
+      }else this.lastPose='';
       const dt=clamp(t-this.last,0,.1);
       this.last=t;
       for(let i=0;i<2;i++){

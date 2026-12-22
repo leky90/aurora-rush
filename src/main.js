@@ -9,6 +9,7 @@
   const initialView=new URLSearchParams(location.search).get('view');
   let cockpit=initialView==='cockpit';
   const race=new R.Race(event);
+  const simulation=new R.FlightClock(race),stats=new R.FrameStats();
   // A separate presentation pose lets the pilot check gestures before the
   // countdown without moving the race clock, charge, rivals or checkpoint state.
   const previewShip=new R.Race();
@@ -51,8 +52,9 @@
     $('touchBrakes').hidden=race.course.kind!=='brake';
     setText('restartBtn',race.training?'Tập lại':'Đua lại');
     setText('count','');inform('',0);
-    previous=0;lastHUD=lastText=-100;renderer?.budget.reset();
+    previous=0;lastHUD=lastText=-100;renderer?.budget.reset();renderer?.resetTiming?.();
     waitingForStart=next==='count';
+    if(waitingForStart){simulation.reset(race);stats.reset();}
     if(next==='home')previousDrawNeeded=true;
     synth.update(race,mode);
   }
@@ -72,6 +74,7 @@
     page='';panel.close();
     if(document.activeElement instanceof HTMLElement)document.activeElement.blur();
     previous=0;
+    if(renderer?.completedStats)renderer.previous=0;
     clearControls();
   }
   function show(next,title){
@@ -105,6 +108,9 @@
     if(!['race','count'].includes(mode)||panel.open)return;
     const progress=race.training?race.course.title+' · '+race.course.name+' · '+race.pace+' km/h':
       'Đã bay '+(race.z/1000).toFixed(2).replace('.',',')+' km · '+stages[race.stage];
+    const timing=(renderer.completedStats||stats).summary(renderer);
+    $('frameStats').hidden=!timing;
+    setText('frameStats',timing);
     setText('pauseMessage',message||progress);
     show('pause','Tạm dừng');
   }
@@ -506,7 +512,7 @@
     }
     return slot;
   }
-  let lastText=-100;
+  let lastText=-100,litCells=-1,lean=false;
   function updateHUD(now){
     refreshCamera();
     const demo=mode==='home';
@@ -530,7 +536,11 @@
     }
     setText('powerLabel',boosting?'Tăng tốc':'Năng lượng');
     body.classList.toggle('burning',boosting);
-    cells.forEach((cell,i)=>cell.classList.toggle('full',i<Math.round(charge*.24)));
+    const lit=Math.round(charge*.24);
+    if(lit!==litCells){
+      cells.forEach((cell,i)=>cell.classList.toggle('full',i<lit));
+      litCells=lit;
+    }
     if(clock>=bannerTime)setText('announcer','');
     const g=gates[race.next];
     setText('altitude','Cao '+Math.round(y)+' m');
@@ -584,9 +594,9 @@
     pointer.hidden=slot||!g||g.z-z>380||g.z-z<25||Math.abs(g.x-x)<g.radius-.75;
     if(!pointer.hidden)pointer.className='live '+(g.x<x?'left':'right');
     const active=hand.active||pose.edge||pose.brake||boosting||Math.abs(pose.vx)+Math.abs(pose.vy)>1;
-    if(!panel.open&&now-lastPaint>=(active&&!calm?15:31)){
+    if(!panel.open&&now-lastPaint>=(active&&!calm?(lean?30:15):(lean?48:31))){
       const u=hand.active?hand.aim.x:demo?-pose.bank/(Math.PI*.5):x/32,v=hand.active?hand.aim.y:(y-9)/10;
-      display.paint(calm?0:now/1000,u,v,hand.active?hand:null,hand.active?hand.thrust:boosting,demo,pose.brake,pose.edge);
+      display.paint(calm?0:now/1000,u,v,hand.active?hand:null,hand.active?hand.thrust:boosting,demo,pose.brake,pose.edge,lean);
       lastPaint=now;
     }
   }
@@ -635,8 +645,9 @@
       // No simulation, countdown or audio cue can run ahead of the scene.
       previous=0;
       $('preparing').hidden=panel.open||frozen||mode==='home';
-    }else if(!wasReady||waitingForStart||!$('preparing').hidden){
-      $('loading').hidden=true;$('preparing').hidden=true;
+    }else if(!wasReady||waitingForStart||!$('preparing').hidden||(!sceneFailed&&!$('loading').hidden)){
+      if(!sceneFailed&&(!renderer.completedStats||renderer.completed))$('loading').hidden=true;
+      $('preparing').hidden=true;
       previousDrawNeeded=true;
       if(waitingForStart&&!panel.open&&!frozen){
         waitingForStart=false;setText('count',count);synth.event('count');
@@ -652,36 +663,67 @@
         if(digit!==lastCount&&digit>0){setText('count',digit);synth.event('count');lastCount=digit;}
         if(count<=0){change('race');event('go');}
       }else if(mode==='race'&&!panel.open){
-        const input=controls();
-        let rest=dt;
-        while(rest>1e-8&&!race.done){
-          const step=Math.min(1/120,rest);
-          race.step(step,input);rest-=step;
-        }
+        simulation.advance(dt,controls());
+        stats.push(raw);
         if(race.done)finish();
       }
       synth.update(race,panel.open?'pause':mode);
-      if(mode==='race')renderer.budget.sample(raw);
+      if(mode==='race'&&!renderer.completedStats)renderer.budget.sample(raw,renderer.timer.ms.total);
     }
     if(ready&&(previousDrawNeeded||(!panel.open&&!frozen&&(mode!=='home'||now-lastRender>31)))){
       lastRender=now;
-      renderer.render(mode==='home'?previewShip:race,clock,mode==='home',calm,cockpit);
+      renderer.render(mode==='home'?previewShip:mode==='race'?simulation.view:race,clock,mode==='home',calm,cockpit);
       previousDrawNeeded=false;
     }
+    if(frozen&&renderer.completedStats)renderer.previous=0;
+    renderer.flush?.(mode==='race'&&!panel.open&&!frozen,now);
     // Refresh the instruments at most once per 60 Hz tick. Input and the
     // lost-hand interlock still run on every animation callback.
-    if(now-lastHUD>=15){
+    const reduce=renderer.level<=.84;
+    if(reduce!==lean){
+      lean=reduce;
+      body.classList.toggle('economy',lean);
+    }
+    // Do not redraw identical instruments at the screen refresh rate during
+    // a pause. The sensor, hand-loss interlock and physics remain independent.
+    const interval=panel.open?80:lean?30:15;
+    if(now-lastHUD>=interval){
       updateHUD(now);lastHUD=now;
     }
     requestAnimationFrame(frame);
   }
-  let previousDrawNeeded=true;
-  function problem(message){$('loading').hidden=false;setText('loading',message);}
-  $('scene').addEventListener('webglcontextlost',e=>{e.preventDefault();privacyStop();problem('Mất kết nối bộ xử lý đồ họa. Tải lại trang để chơi tiếp.');});
+  let previousDrawNeeded=true,sceneFailed=false;
+  function problem(message){sceneFailed=true;$('loading').hidden=false;setText('loading',message);}
+  function directRenderer(canvas){
+    canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();privacyStop();problem('Mất kết nối bộ xử lý đồ họa. Tải lại trang để chơi tiếp.');});
+    return new R.Renderer(canvas);
+  }
+  function initRenderer(){
+    const canvas=$('scene');
+    const threaded=new URLSearchParams(location.search).get('render')!=='main';
+    if(!threaded||!canvas.transferControlToOffscreen||typeof Worker==='undefined'||location.protocol==='file:')
+      return directRenderer(canvas);
+    function replace(){
+      const next=canvas.cloneNode(false);
+      canvas.replaceWith(next);
+      previousDrawNeeded=true;
+      return directRenderer(next);
+    }
+    try{
+      return new R.RenderThread(canvas,()=>{
+        const mode=renderer.budget.mode;
+        try{
+          renderer=replace();renderer.budget.select(mode);
+        }catch{
+          privacyStop();problem('Không khởi tạo được WebGL 2. Hãy tải lại trang.');
+        }
+      });
+    }catch{return replace();}
+  }
   window.addEventListener('resize',()=>{renderer?.resize();previousDrawNeeded=true;});
   try{
     setView(cockpit);
-    renderer=new R.Renderer($('scene'));
+    renderer=initRenderer();
     try{renderer.budget.select(localStorage.getItem('aurora.graphics')||'auto');}catch{}
     $('graphics').value=renderer.budget.mode;
     frame(performance.now());

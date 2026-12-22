@@ -103,16 +103,16 @@
       this.index=profiles[this.mode];this.reset();
     }
     reset(){this.elapsed=0;this.frames=0;this.slow=0;this.stable=0;}
-    sample(seconds){
+    sample(seconds,gpuMs=0){
       if(this.mode!=='auto'||seconds<=0||seconds>.25)return;
       this.elapsed+=seconds;this.frames++;
       if(seconds>.020)this.slow++;
       if(this.elapsed<1||this.frames<8)return;
       const avg=this.elapsed/this.frames,late=this.slow/this.frames;
-      if(this.slow>=3&&(avg>.0182||late>.14)){
+      if((this.slow>=3&&(avg>.0182||late>.14))||(gpuMs>17.5&&avg>.017)){
         this.index=Math.min(levels.length-1,this.index+1);
         this.stable=0;
-      }else if(avg<.017&&late<.035){
+      }else if(avg<.017&&late<.035&&gpuMs<14.5){
         this.stable+=this.elapsed;
         if(this.stable>=8&&this.index>0){this.index--;this.stable=0;}
       }else this.stable=0;

@@ -3,6 +3,7 @@
   const {abs,max,min,hypot}=Math;
   const {clamp,follow,smooth}=R;
   const W=160,H=120,HALF=W/2,HOLD_MS=900;
+  const url=typeof document==='undefined'?null:new URL(document.currentScript.src);
   const anchors=[48,112];
   const dead=(value,threshold)=>abs(value)<=threshold?0:Math.sign(value)*clamp((abs(value)-threshold)/(1-threshold));
 
@@ -194,20 +195,24 @@
       }
       return false;
     }
+    locate(frame){
+      if(!frame)return [null,null];
+      let delta=0;
+      for(let y=0;y<H;y+=5)for(const x of [2,W-3]){
+        const k=4*(y*W+x);
+        delta+=frame[k+1]-this.bg[k+1];
+      }
+      delta=clamp(delta/48,-24,24);
+      this.points=this.palms.map(p=>p.find(frame,this.bg,delta,!this.active));
+      return this.separated()?this.points:[null,null];
+    }
     process(frame,now){
-      if(!this.bg)return;
+      if(this.bg)this.accept(this.locate(frame),now);
+    }
+    accept(points,now){
       const gap=now-this.lastTick,dt=min(.12,gap/1000);
       this.lastTick=now;
-      if(frame){
-        let delta=0;
-        for(let y=0;y<H;y+=5)for(const x of [2,W-3]){
-          const k=4*(y*W+x);
-          delta+=frame[k+1]-this.bg[k+1];
-        }
-        delta=clamp(delta/48,-24,24);
-        this.points=this.palms.map(p=>p.find(frame,this.bg,delta,!this.active));
-        if(!this.separated())this.points=[null,null];
-      }else this.points=[null,null];
+      this.points=points;
       if(!this.active){this.align(now,gap);return;}
       for(let i=0;i<2;i++){
         const p=this.points[i],home=this.palms[i].home,d=this.offsets[i];
@@ -308,21 +313,85 @@
       this.ctx.drawImage(v,(v.videoWidth-w)*.5,(v.videoHeight-h)*.5,w,h,0,0,W,H);
       return this.ctx.getImageData(0,0,W,H).data;
     }
+    reset(){
+      this.endWorker();
+      super.reset();
+      this.stalled=false;
+      this.submitted=-Infinity;
+      this.frameStamp=null;
+      this.lastSent=null;
+    }
+    endWorker(){
+      this.worker?.terminate();
+      this.worker=null;
+      this.pending=null;
+    }
     takeBackground(){
       const frame=this.sample();
       if(!frame)return false;
-      this.background(frame);return true;
+      this.background(frame);
+      if(url&&typeof Worker!=='undefined'&&url.protocol!=='file:'){
+        try{
+          const worker=this.worker=new Worker(new URL('hand-worker.js'+url.search,url));
+          this.nativeFrames=typeof VideoFrame!=='undefined'&&typeof OffscreenCanvas!=='undefined';
+          worker.onmessage=({data})=>{
+            if(this.worker!==worker||!this.pending)return;
+            const {at,tick}=this.pending;
+            this.pending=null;
+            if(this.stalled||performance.now()-tick>300||!this.live()){
+              this.invalidate(at);return;
+            }
+            // Retain only calibration parameters for the synchronous fallback.
+            if(data.colors)for(let i=0;i<2;i++)this.palms[i].color=data.colors[i];
+            for(let i=0;i<2;i++)if(data.points[i])this.palms[i].prev=data.points[i];
+            this.accept(data.points,at);
+          };
+          worker.onmessageerror=worker.onerror=()=>{
+            if(this.worker===worker){this.endWorker();this.invalidate(performance.now());}
+          };
+          worker.postMessage({background:frame},[frame.buffer]);
+        }catch{this.endWorker();}
+      }
+      return true;
+    }
+    live(){
+      const v=this.video,t=this.stream?.getVideoTracks()[0];
+      return !!t&&t.readyState==='live'&&!t.muted&&t.enabled&&!v.paused&&!v.ended&&v.readyState>=2;
+    }
+    invalidate(now){
+      this.stalled=true;
+      this.accept([null,null],now);
     }
     update(now){
-      if(!this.bg||now-this.lastTick<32)return;
-      const v=this.video,track=this.stream?.getVideoTracks()[0];
-      // Re-reading the canvas can otherwise keep a disconnected hand alive.
+      if(!this.bg)return;
+      const v=this.video,tick=performance.now();
       const stamp=v.getVideoPlaybackQuality?.().totalVideoFrames||v.currentTime;
-      const tick=performance.now();
       if(stamp!==this.frameStamp){this.frameStamp=stamp;this.frameAt=tick;}
-      this.stalled=!track||track.readyState!=='live'||track.muted||!track.enabled||
-        v.paused||v.ended||v.readyState<2||tick-this.frameAt>300;
-      this.process(this.stalled?null:this.sample(),now);
+      if(!this.live()||tick-this.frameAt>300||this.pending&&tick-this.pending.tick>300){
+        // Do not let a late reply revive the ship after disconnect or pause.
+        if(this.pending)this.endWorker();
+        if(!this.stalled)this.invalidate(now);
+        return;
+      }
+      if(this.pending||now-this.submitted<30||stamp===this.lastSent)return;
+      this.lastSent=stamp;this.submitted=now;this.stalled=false;
+      if(!this.worker){this.process(this.sample(),now);return;}
+      // There can be only one frame in flight. The next update takes the
+      // latest available image, never a queued backlog of past steering.
+      const home=this.active?this.palms.map(p=>p.home):null;
+      this.pending={at:now,tick};
+      if(this.nativeFrames){
+        let frame;
+        try{
+          frame=new VideoFrame(v);
+          this.worker.postMessage({frame,home},[frame]);
+          return;
+        }catch{frame?.close();this.nativeFrames=false;}
+      }
+      const pixels=this.sample();
+      if(!pixels){this.pending=null;this.invalidate(now);return;}
+      try{this.worker.postMessage({pixels,home},[pixels.buffer]);}
+      catch{this.endWorker();this.invalidate(now);}
     }
     stop(){
       this.session++;

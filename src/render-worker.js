@@ -1,0 +1,35 @@
+'use strict';
+const revision=self.location.search;
+importScripts(...['flight','training','shaders','geometry','world','cockpit','chunks','stream','visibility','timing','render']
+  .map(name=>name+'.js'+revision));
+const courses=new Map([['race',Rush.raceCourse]]);
+for(const {segments} of Object.values(Rush.drills))for(const course of segments)
+  courses.set(course.kind+'/'+course.index,course);
+let renderer,frames=0;
+self.onmessage=({data})=>{
+  try{
+    if(data.surface){
+      renderer=new Rush.Renderer(data.surface,data.size);
+      data.surface.addEventListener('webglcontextlost',()=>self.postMessage({failure:true}));
+      return;
+    }
+    const {pose,course,preview,generation,size,level}=data;
+    if(size)renderer.resize(...size);
+    renderer.budget.index=level;
+    const track=courses.get(course);
+    const ready=renderer.prepare(data.z,track,courses.get(preview));
+    if(ready&&pose){
+      pose.ship.course=track;
+      renderer.render(pose.ship,pose.time,pose.demo,pose.calm,pose.pov);
+    }
+    const cache=renderer.cache;
+    let warming=cache.inFlight.size>0||cache.prepared.size>0;
+    if(!warming)for(const key of cache.wanted.keys())if(!cache.cached.has(key)){warming=true;break;}
+    const reply={generation,preview,ready,warming,drawn:!!(ready&&pose)};
+    if(frames++%24===0)reply.gpu=renderer.timer.report();
+    self.postMessage(reply);
+  }catch(e){
+    console.error(e);
+    self.postMessage({failure:true});
+  }
+};
