@@ -225,11 +225,27 @@
         this.draw(this.fleet[id+1]);
       }
     }
-    render(race,time,demo=false,calm=false) {
+    cabin(race,aspect){
+      const gl=this.gl;
+      if(this.cabinAspect!==aspect){
+        if(this.deck){
+          gl.deleteVertexArray(this.deck.vao);
+          gl.deleteBuffer(this.deck.vbo);
+        }
+        this.cabinAspect=aspect;
+        this.deck=this.upload(R.buildCockpit(aspect));
+      }
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.enable(gl.DEPTH_TEST);
+      this.use('mesh',{eye:[0,0,0],origin:[0,0,0],model:ident,aspect:[1/aspect,1],
+        right:[1,0,0],up:[0,1,0],ahead:[0,0,1],brakeSide:race.brake,rollAngle:race.bank});
+      this.draw(this.deck);
+    }
+    render(race,time,demo=false,calm=false,pov=false) {
       const gl=this.gl;
       const {z,x,y,bank,vx,vy,damage,pulse}=race;
       this.stream(z,race.course);
-      const speed=demo?.88:clamp(race.speed/1080), turbo=max(race.boost,.7*smooth(0,.6,race.surge));
+      const speed=demo?race.boost*.55:clamp(race.speed/1080), turbo=max(race.boost,.7*smooth(0,.6,race.surge));
       const motion=calm?.15:1;
       const aspect=this.canvas.width/this.canvas.height;
       const yaw=atan(slope(z)), pan=(demo?sin(time*.23)*.012:0)*motion;
@@ -239,20 +255,25 @@
       const edgeView=sin(bank)**3;
       const offset=-4.15*edgeView*(.7+.3*motion);
       const heading=(demo?yaw:atan(slope(z+24)))+.0011*vx-.0014*x+pan-atan(offset/distance)*.81;
-      const pitch=-.14+.091*clamp((1.05-aspect)*1.6)-.031*clamp((y-9)/9,-1,1)+vy*.0024+(demo?.004*cos(time*.75):0);
-      const axes=transform(heading,pitch,(.159*edgeView-.06*sin(2*bank))*motion+sin(time*43)*damage*.036*motion);
-      const right=axes.slice(0,3),up=axes.slice(3,6),ahead=axes.slice(6,9);
+      let pitch=-.14+.091*clamp((1.05-aspect)*1.6)-.031*clamp((y-9)/9,-1,1)+vy*.0024+(demo?.004*cos(time*.75):0);
+      let axes=transform(heading,pitch,(.159*edgeView-.06*sin(2*bank))*motion+sin(time*43)*damage*.036*motion);
       const shake=(.019*speed+.043*turbo+damage*.65)*motion;
       const bob=(sin(3.35*time)*.097+sin(time*1.26)*.119)*motion;
       const ship=[center(z)+x,y+bob,z];
-      const eye=[ship[0]-sin(yaw)*distance+cos(yaw)*offset-.084*vx-.065*x+shake*sin(time*79),
+      let eye=[ship[0]-sin(yaw)*distance+cos(yaw)*offset-.084*vx-.065*x+shake*sin(time*79),
                  y+7.42+clamp(1.11-aspect)*2.1+shake*cos(time*55)+.22*bob-.025*vy, z-cos(yaw)*distance-sin(yaw)*offset];
-      const vf=1/tan((61+speed*4+turbo*9*motion+max(0,1.1-aspect)*13)*PI/360);
+      let fov=61+speed*4+turbo*9*motion+max(0,1.1-aspect)*13;
+      if(pov){
+        const pilot=R.pilotCamera(race,ship,time,aspect,calm);
+        eye=pilot.eye;axes=pilot.axes;pitch=pilot.pitch;fov=pilot.fov;
+      }
+      const right=axes.slice(0,3),up=axes.slice(3,6),ahead=axes.slice(6,9);
+      const vf=1/tan(fov*PI/360);
       this.vars={antialias:this.main===this.frame?1:0,aspect:[vf/aspect,vf],time,eye,right,up,ahead,ship,speed,turbo,
         pulse,damage,tunnel:underground(z),grove:forest(z),noiseMap:this.noise,center:[.5,.5+pitch*vf*.5]};
-      this.craft=[{origin:ship,model:transform(yaw+vx*.0023+race.brake*.041,vy*.006+.018+sin(time*3)*.009,bank+sin(time*1.89)*.015*cos(bank)),id:-1}];
+      this.craft=pov?[]:[{origin:ship,model:transform(yaw+vx*.0023+race.brake*.041,vy*.006+.018+sin(time*3)*.009,bank+sin(time*1.89)*.015*cos(bank)),id:-1}];
       for(const r of race.rivals) {
-        if(r.z<z-8||r.z>z+460||abs(r.z-z)<10&&abs(r.x-x)<9&&abs(r.y-y)<3)continue;
+        if(r.z<z+(pov?3:-8)||r.z>z+460||abs(r.z-z)<10&&abs(r.x-x)<9&&abs(r.y-y)<3)continue;
         this.craft.push({origin:[center(r.z)+r.x,r.y+sin(time*1.94+r.id)*.24,r.z],model:transform(atan(slope(r.z)),0,r.bank,.78),id:r.id});
       }
       this.shadowPass(z);
@@ -260,6 +281,7 @@
       this.target(this.main);this.drawScene(1);
       this.quad('water',{reflectionMap:this.reflect.tex});
       this.effects(race,time,speed*motion,demo);
+      if(pov)this.cabin(race,aspect);
       gl.disable(gl.DEPTH_TEST);
       if(this.main!==this.frame){
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER,this.main.fbo);

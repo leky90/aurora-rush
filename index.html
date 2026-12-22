@@ -7,8 +7,8 @@
   <meta name="description" content="Aurora Rush · Đua phi thuyền trong hẻm núi, rừng và đường hầm. Lái bằng hai tay, phím hoặc cảm ứng.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Aurora Rush · Đua phi thuyền</title>
-  <link rel="icon" href="mark.svg">
-  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="mark.svg?v=cockpit-1">
+  <link rel="stylesheet" href="style.css?v=cockpit-1">
 </head>
 <body data-mode="home">
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -20,6 +20,7 @@
     <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
     <symbol id="exit" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
     <symbol id="camera" viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="14" rx="2"/><path d="m15 10 7-4v12l-7-4z"/></symbol>
+    <symbol id="visor" viewBox="0 0 24 24"><path d="M3 17 1.5 9q10-8 21 0L21 17h-6l-3-3-3 3zM6 8l2 3m10-3-2 3"/></symbol>
     <symbol id="camOff" viewBox="0 0 24 24"><path d="m3 3 18 18M3 6q-1 0-1 2v9a2 2 0 0 0 2 2h9q2 0 2-2M8 5h5a2 2 0 0 1 2 2v3l7-4v11l-3-2"/></symbol>
     <symbol id="moveCam" viewBox="0 0 24 24"><path d="M3 12h18m-5-5 5 5-5 5M8 7l-5 5 5 5"/></symbol>
     <symbol id="hideCam" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
@@ -38,9 +39,13 @@
   <main id="game" aria-label="Aurora Rush">
     <canvas id="scene" aria-label="Đường đua 3D"></canvas>
     <div class="shade"></div>
+    <svg id="sight" viewBox="-140 -46 280 92" aria-hidden="true" hidden>
+      <g id="horizon"><path d="M-126 0h48v-6M78-6v6h48M-92-21h31m122 0h31M-86 21h24m124 0h24"/></g>
+      <circle r="14"/><path d="M-55 0h28l8 7m38 0 8-7h28M0-20v10M0 10v10"/><circle r="1.6"/>
+    </svg>
     <header>
       <h1 class="logo" aria-label="Aurora Rush">
-        <img src="mark.svg" alt="">
+        <img src="mark.svg?v=cockpit-1" alt="">
         <svg viewBox="0 0 273 27" aria-hidden="true">
           <g fill-rule="evenodd" transform="translate(6 1) skewX(-13)">
             <path fill="white" d="M0 24 11 0h9l11 24h-8l-2-5H10l2-5h7l-4-9-8 19zM31 0h7v15q0 3 3 3h7q3 0 3-3V0h7v16q0 8-8 8H39q-8 0-8-8zm31 0h20q7 0 7 6v4q0 5-6 6l7 8h-9l-9-11h8q2 0 2-2V8q0-2-2-2H69v18h-7zm37 0h13q8 0 8 8v8q0 8-8 8H99q-8 0-8-8V8q0-8 8-8zm2 6q-3 0-3 3v6q0 3 3 3h9q3 0 3-3V9q0-3-3-3zm23-6h20q7 0 7 6v4q0 5-6 6l7 8h-9l-9-11h8q2 0 2-2V8q0-2-2-2h-11v18h-7zm28 24 11-24h9l11 24h-8l-2-5h-11l2-5h7l-4-9-8 19z"/>
@@ -94,23 +99,37 @@
     <div id="count" aria-live="polite"></div>
     <div id="pointer" class="live" hidden><svg><use href="#advance"/></svg></div>
     <div id="touchField" class="live" aria-hidden="true"></div>
+    <section id="handHold" role="status" hidden>
+      <h2 id="holdTitle">Tạm dừng</h2>
+      <p id="holdTip"></p>
+      <button id="holdResume" class="primary" disabled>Tiếp tục</button>
+    </section>
+    <div id="pilots" aria-label="Điều khiển hai tay">
+      <section class="grip" id="compareLeft" aria-label="Tay trái">
+        <canvas id="holoLeft" width="448" height="448" aria-hidden="true"></canvas>
+        <div class="readout">
+          <div class="sideTitle"><span>Tay trái</span><b id="gestureLeft"></b><i id="heightLeft"></i><em id="matchLeft"></em></div>
+          <div class="instruction"><span id="expectedLeft">Sắp làm</span><b id="needLeft"></b></div>
+          <div class="detected"><span>Đang nhận</span><b id="seenLeft"></b></div>
+        </div>
+      </section>
+      <section class="grip" id="compareRight" aria-label="Tay phải">
+        <canvas id="holoRight" width="448" height="448" aria-hidden="true"></canvas>
+        <div class="readout">
+          <div class="sideTitle"><span>Tay phải</span><b id="gestureRight"></b><i id="heightRight"></i><em id="matchRight"></em></div>
+          <div class="instruction"><span id="expectedRight">Sắp làm</span><b id="needRight"></b></div>
+          <div class="detected"><span>Đang nhận</span><b id="seenRight"></b></div>
+        </div>
+      </section>
+    </div>
     <section id="instruments" aria-label="Bàn điều khiển">
       <div id="handStack">
-        <table id="handCompare" aria-label="So sánh cử chỉ từng tay" hidden>
-          <thead><tr><th scope="col">Tay</th><th scope="col" id="expectedLabel">Sắp làm</th><th scope="col">Đang nhận</th><th scope="col" aria-label="Khớp"></th></tr></thead>
-          <tbody>
-            <tr id="compareLeft"><th scope="row">Trái</th><td id="needLeft"></td><td id="seenLeft"></td><td id="matchLeft"></td></tr>
-            <tr id="compareRight"><th scope="row">Phải</th><td id="needRight"></td><td id="seenRight"></td><td id="matchRight"></td></tr>
-          </tbody>
-        </table>
-        <div id="gestureStates" aria-label="Cử chỉ nhận diện" hidden>
-          <div><span>Tay trái</span><b id="gestureLeft"></b><i id="heightLeft"></i></div>
-          <div><span>Tay phải</span><b id="gestureRight"></b><i id="heightRight"></i></div>
-        </div>
-      <button id="handBtn" aria-label="Bật camera để lái bằng hai tay" title="Bật camera để lái bằng hai tay (H)">
-        <canvas id="holo" width="540" height="320"></canvas>
-        <span class="hand-label"><svg><use href="#camera"/></svg><strong id="handStatus">Lái bằng hai tay</strong><i></i></span>
-      </button>
+        <button id="viewBtn" title="Đổi góc nhìn (V)" aria-label="Góc nhìn buồng lái" aria-pressed="false">
+          <svg><use href="#visor"/></svg><strong id="viewLabel">Buồng lái</strong><kbd>V</kbd>
+        </button>
+        <button id="handBtn" aria-label="Bật camera để lái bằng hai tay" title="Bật camera để lái bằng hai tay (H)">
+          <span class="hand-label"><svg><use href="#camera"/></svg><strong id="handStatus">Lái bằng hai tay</strong><i></i></span>
+        </button>
       </div>
       <div id="launch">
         <div id="launchActions">
@@ -129,7 +148,7 @@
         <div class="navigator" aria-hidden="true"><div id="opening"></div><div id="pillar"></div><div id="craft"></div></div>
         <span id="altitude">9 m</span><i></i><span id="gateRange">114 m</span></div>
       <div class="gauge">
-        <div class="speedline"><b id="speed">1012</b><em>km/h</em></div>
+        <div class="speedline"><b id="speed">0</b><em>km/h</em></div>
         <div class="cells" id="cells" aria-hidden="true"></div>
         <div class="power"><svg><use href="#bolt"/></svg><span id="powerLabel">Năng lượng</span><b id="charge">100%</b></div>
       </div>
@@ -181,9 +200,10 @@
     </section>
     <section data-page="pause" hidden>
       <p id="pauseMessage"></p>
+      <button id="reconnectHands" class="link" hidden>Hiệu chỉnh lại hai tay</button>
       <button id="pauseCam" class="link" hidden>Tắt camera</button>
       <button id="pauseChoose" class="link" hidden>Chọn đoạn tập khác</button>
-      <button id="resumeBtn" class="primary">Tiếp tục <svg><use href="#advance"/></svg></button>
+      <button id="resumeBtn" class="primary"><span id="resumeLabel">Tiếp tục</span> <svg><use href="#advance"/></svg></button>
       <div class="actions"><button id="restartBtn">Đua lại</button><button id="menuBtn">Về màn hình chính</button></div>
     </section>
     <section data-page="help" hidden>
@@ -193,13 +213,15 @@
       <div class="row"><kbd>Shift</kbd><b>Giữ để dựng cánh 90°</b></div>
       <div class="row"><span><kbd>Q</kbd> <kbd>E</kbd></span><b>Phanh trái / phải</b></div>
       <div class="row"><kbd>Space</kbd><b>Giữ để tăng tốc</b></div>
+      <div class="row"><kbd>V</kbd><b>Buồng lái / góc bám sau</b></div>
       <div class="row"><kbd>Esc</kbd><b>Tạm dừng / tiếp tục</b></div>
       <p><b>Luyện tập</b> · Nhấn T để chọn đoạn, R để tập lại, N để sang đoạn kế tiếp. Dùng − và + để chỉnh tốc độ cơ bản. Cử chỉ từng tay hiện trên bàn điều khiển, kể cả khi ẩn hình camera.</p>
-      <p><b>Trong bài tập</b> · “Sắp làm” báo trước tư thế tiếp theo. Thực hiện khi chuyển sang “Cần làm”. Dấu ✓ là khớp, ! là cần chỉnh, — là chưa có tín hiệu. ↑ hoặc ↓ là nghiêng nhẹ, ↑↑ hoặc ↓↓ là nâng cao hoặc hạ thấp.</p>
+      <p><b>Trong bài tập</b> · Mỗi tay có hướng dẫn ở bên tương ứng. “Sắp làm” báo trước tư thế tiếp theo. Thực hiện khi chuyển sang “Cần làm”. Dấu ✓ là khớp, ! là cần chỉnh, — là chưa có tín hiệu. ↑ hoặc ↓ là nghiêng nhẹ, ↑↑ hoặc ↓↓ là nâng cao hoặc hạ thấp.</p>
       <p><b>Lái bằng hai tay</b> · Nghiêng nhẹ như xoay vô-lăng để rẽ. Nâng hoặc hạ cả hai tay để đổi độ cao. Nắm một tay để phanh bên đó, nắm cả hai để tăng tốc. Mở tay để nhả. Bạn có thể thử ngay ở màn hình chờ.</p>
       <p><b>Khe tím</b> · Đưa một tay lên cao, tay kia xuống thấp để dựng cánh. Dịch cả hai tay sang bên để căn khe. Lọt giữa hai trụ sẽ nạp năng lượng và tăng tốc ngắn. Bạn cũng có thể bay vòng ngoài.</p>
       <p><b>Cua chữ S</b> · Phanh phía trong khi mũi tên vàng còn cách dưới 165 m để thu hồi năng lượng. Nhả phanh khi qua đỉnh cua.</p>
-      <p><b>Camera</b> · Nhấn C để bật hoặc tắt camera. Dùng ↔ để đổi góc và − để ẩn hình trong lúc lái. Nhấn H để hiệu chỉnh hai tay.</p>
+      <p><b>Mất tín hiệu tay</b> · Khi đang lái bằng hai tay, game dừng ngay nếu thiếu một tay hoặc không đọc được cử chỉ. Đưa cả hai tay về khung rồi xòe và dang tay để tiếp tục. Giữ hai tay ngang, mở là lệnh bay thẳng.</p>
+      <p><b>Camera</b> · C chỉ bật hoặc tắt hình xem trước và camera. Nhấn H để điều khiển bằng hai tay. Dùng ↔ để đổi góc và − để ẩn hình trong lúc lái.</p>
       <p><b>Cảm ứng hoặc chuột</b> · Kéo trong cảnh để lái. Trên màn hình cảm ứng, giữ nút ⚡ để tăng tốc hoặc 90° để dựng cánh.</p>
       <label class="row">Nhạc nền<input type="checkbox" id="music" checked></label>
       <label class="row">Giảm rung và nhòe chuyển động<input type="checkbox" id="calm"></label>
@@ -234,17 +256,18 @@
       <button class="link" id="home">Về màn hình chính</button>
     </section>
   </dialog>
-  <script src="src/flight.js"></script>
-  <script src="src/training.js"></script>
-  <script src="src/shaders.js"></script>
-  <script src="src/geometry.js"></script>
-  <script src="src/world.js"></script>
-  <script src="src/render.js"></script>
-  <script src="src/hand.js"></script>
-  <script src="src/audio.js"></script>
-  <script src="src/console.js"></script>
-  <script src="src/guidance.js"></script>
-  <script src="src/coach.js"></script>
-  <script src="src/main.js"></script>
+  <script src="src/flight.js?v=cockpit-1"></script>
+  <script src="src/training.js?v=cockpit-1"></script>
+  <script src="src/shaders.js?v=cockpit-1"></script>
+  <script src="src/geometry.js?v=cockpit-1"></script>
+  <script src="src/world.js?v=cockpit-1"></script>
+  <script src="src/cockpit.js?v=cockpit-1"></script>
+  <script src="src/render.js?v=cockpit-1"></script>
+  <script src="src/hand.js?v=cockpit-1"></script>
+  <script src="src/audio.js?v=cockpit-1"></script>
+  <script src="src/console.js?v=cockpit-1"></script>
+  <script src="src/guidance.js?v=cockpit-1"></script>
+  <script src="src/coach.js?v=cockpit-1"></script>
+  <script src="src/main.js?v=cockpit-1"></script>
 </body>
 </html>

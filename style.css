@@ -41,14 +41,11 @@ nav{display:flex;gap:10px;align-items:center}
 .icon:hover,.icon:focus-visible,.actions button:hover{border-color:var(--ice);color:var(--ice);background:#0c3348}
 #instruments{position:absolute;bottom:max(4.9vh,env(safe-area-inset-bottom),22px);left:max(var(--edge),env(safe-area-inset-left));right:max(var(--edge),env(safe-area-inset-right));display:flex;align-items:flex-end;justify-content:space-between;pointer-events:none;z-index:3}
 #instruments button{pointer-events:auto}
-#handBtn{display:flex;flex-direction:column;align-items:center;gap:0;margin-left:-.6vw}
-#holo{width:clamp(201px,17.8vw,325px);height:auto;display:block;filter:drop-shadow(0 1px 12px #2bd8ff66)}
 .hand-label{background:linear-gradient(105deg,#07384ddd,#032538d9);border:1px solid #5cefff9e;border-radius:8px;padding:10px 16px;display:flex;gap:10px;align-items:center;font-size:clamp(14px,1.04vw,19px);font-weight:600;box-shadow:0 4px 20px #0003,inset 0 0 16px #0cbded1c}
 .hand-label svg{color:var(--ice);width:1.34em;height:1.34em}
 .hand-label i{width:.51em;height:.51em;border-radius:50%;background:#c8e1ec99;margin-left:.18em}
 .tracking i{background:#78ffbf;box-shadow:0 0 10px #37ffb6}
 #handBtn:hover .hand-label{border-color:var(--ice);color:var(--ice);background:#07435cee}
-#handBtn:hover #holo{filter:drop-shadow(0 0 12px #55edff93)}
 #launch{position:absolute;bottom:-.2vh;left:50%;transform:translateX(-50%);display:flex;align-items:center;flex-direction:column;gap:clamp(12px,1.7vh,21px)}
 .primary{--cut:14px;clip-path:polygon(var(--cut) 0,100% 0,100% calc(100% - var(--cut)),calc(100% - var(--cut)) 100%,0 100%,0 var(--cut));background:linear-gradient(110deg,#ffe574,#ffca2a 80%);color:#091922;text-transform:uppercase;font-style:italic;font-weight:900;letter-spacing:.035em;font-family:"Arial Black","Avenir Next",sans-serif;box-shadow:inset 0 -3px 0 #ec990a;line-height:1;padding:18px 22px;position:relative}
 .primary:hover:not(:disabled){background:#fff199;transform:translateY(-2px)}
@@ -148,7 +145,6 @@ body.with-hands :is(.desktop-hint,.touch-hint){display:none}
   #course{width:205px}
   .timer{position:absolute;right:0;top:calc(100% + 14px);margin:0}
   :root{--gauge:168px}
-  #holo{width:161px}
   #startBtn{min-width:208px}
   .stage-row strong{font-size:14px}
   .stage-row{gap:6px}
@@ -166,7 +162,6 @@ body.with-hands :is(.desktop-hint,.touch-hint){display:none}
   .gate-score svg{font-size:14px}
   .hand-label{padding:8px 9px;gap:5px;font-size:12px}
   .hand-label i{width:5px;height:5px}
-  #holo{width:clamp(128px,34vw,166px)}
   .cells{gap:2px;height:7px;margin:6px 0}
   .speedline{gap:4px}
   #instruments{bottom:max(25px,env(safe-area-inset-bottom))}
@@ -196,7 +191,6 @@ body.with-hands :is(.desktop-hint,.touch-hint){display:none}
   .stage-row span{font-size:11px}
   .stage-row svg{width:16px;height:16px}
   .icon{width:33px}
-  #holo{width:111px}
   #instruments{bottom:max(13px,env(safe-area-inset-bottom))}
   #startBtn{height:41px;font-size:15px;min-width:182px}
   #launch{gap:6px}
@@ -336,15 +330,7 @@ body:not([data-mode="home"]) #practice{display:none}
 #trainingBtn{clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);padding:0 1.25em;background:linear-gradient(120deg,#124052f5,#052336f5);box-shadow:inset 0 0 0 1px #72ebf6a8;color:#e7feff;white-space:nowrap;font-size:clamp(16px,1.22vw,23px);font-weight:800;font-style:italic}
 #trainingBtn svg{color:var(--ice);width:1.4em;height:1.4em}
 #trainingBtn:hover,#trainingBtn:focus-visible{background:#16647b;color:white;box-shadow:inset 0 0 0 2px var(--ice)}
-#handStack{display:flex;align-items:center;flex-direction:column;margin-left:-.6vw}
 #handBtn{margin-left:0}
-#gestureStates{display:flex;justify-content:center;gap:5px;margin-bottom:3px;text-align:center}
-#gestureStates div{position:relative;display:flex;flex-flow:column;align-items:center;min-width:clamp(88px,7.8vw,139px);padding:6px 11px;color:var(--ice);background:#041b2be0;border:1px solid #62ecff78;border-radius:6px;box-shadow:0 2px 12px #04152a4a}
-#gestureStates span{color:#e8f6ff;font-size:12px;line-height:1.4;font-weight:600}
-#gestureStates b{font-size:clamp(14px,1.08vw,18px);line-height:1.3}
-#gestureStates i{position:absolute;right:5px;bottom:6px;font-size:14px;font-weight:800;font-style:normal}
-#gestureStates .fist{border-color:#ffc65eaa;color:var(--gold);background:#3c2a13e6}
-#gestureStates .uncertain{border-color:#bdcfdb61;color:#d1e1e9}
 .training :is(.standings,.timer),.training .track i:not(#travel){display:none}
 #segmentActions,#paceBar{display:flex;align-items:center;gap:10px}
 #chooseSegment{flex-direction:column;gap:2px;align-items:flex-start;text-align:left;text-shadow:0 2px 8px #0008}
@@ -393,8 +379,6 @@ body:not([data-mode="home"]) #practice{display:none}
 @media(max-width:880px){
   #paceBar{position:absolute;right:0;top:calc(100% + 12px)}
   body.training #game #camDock.right{top:calc(100% + 60px)}
-  #gestureStates div{min-width:77px;padding:4px}
-  #gestureStates b{font-size:13px}
   #trainingBtn{font-size:14px}
   #launchActions #startBtn{min-width:156px;font-size:16px}
 }
@@ -402,10 +386,6 @@ body:not([data-mode="home"]) #practice{display:none}
   #segmentActions{gap:6px}
   #segmentTitle{font-size:14px}
   #segmentScore{font-size:11px}
-  #gestureStates div{min-width:64px;padding:3px}
-  #gestureStates span{font-size:10px}
-  #gestureStates b{font-size:11px}
-  #gestureStates i{right:3px;font-size:11px;bottom:4px}
   #paceBar{top:calc(100% + 9px)}
   #paceBar span{font-size:10px}
   #paceBar button{font-size:17px;height:30px;width:28px}
@@ -429,10 +409,6 @@ body:not([data-mode="home"]) #practice{display:none}
   body.training #course{top:42%}
   #paceBar{top:calc(100% + 5px)}
   #paceBar button{height:26px}
-  #gestureStates div{min-width:60px;padding:1px 5px}
-  #gestureStates span{font-size:10px}
-  #gestureStates b{font-size:10px}
-  #gestureStates i{font-size:11px;bottom:1px;right:3px}
   #launchActions #startBtn{min-width:140px;font-size:15px}
   #trainingBtn{font-size:13px;padding:0 10px}
   #trainingBtn svg{display:none}
@@ -463,22 +439,6 @@ body:not([data-mode="home"]) #practice{display:none}
 }
 
 /* Practice coaching. Keep the current and requested poses on the same row. */
-#handCompare{
-  width:clamp(250px,21vw,346px);background:#041b2beb;color:white;text-align:left;
-  border:1px solid #85daef70;border-spacing:0;border-radius:8px;
-  box-shadow:0 3px 13px #00172d55;font-variant-numeric:tabular-nums;
-  font-size:clamp(13px,1.05vw,17px);line-height:1.25;white-space:nowrap;
-}
-#handCompare th,#handCompare td{padding:6px 5px}
-#handCompare th:first-child{padding-left:11px}
-#handCompare thead th{color:#b9d7e4;font-weight:600;font-size:.87em;padding-block:7px}
-#handCompare tbody :is(th,td){border-top:1px solid #89e1ed2e}
-#handCompare td{font-weight:700}
-#handCompare td:nth-child(2),#handCompare #expectedLabel{color:var(--ice)}
-#handCompare td:last-child{width:10%;text-align:center;font-weight:900}
-#handCompare [data-state="match"] td:nth-last-child(-n+2){color:#7affc6}
-#handCompare [data-state="adjust"] td:nth-last-child(-n+2){color:#ffba77;background:#f9943021}
-#handCompare [data-state="unknown"] td:nth-last-child(-n+2){color:#bbcedc}
 #cueWhen,#cueDetail,#cueRail{display:none}
 .training #cue{
   --signal:#ffdb69;display:grid;grid-template-columns:auto 1fr auto;align-items:center;
@@ -520,21 +480,15 @@ body:not([data-mode="home"]) #practice{display:none}
 #errorLog small{display:block;color:#bfdbe5;font-size:12px;margin:4px 0}
 #errorLog strong{display:block;color:white;font-weight:600}
 @media(max-width:940px){
-  #handCompare{width:220px;font-size:12px}
-  #handCompare th,#handCompare td{padding:5px 3px}
-  #handCompare th:first-child{padding-left:6px}
 }
 @media(max-width:720px){
   [data-page="summary"]:has(#errorPanel:not([hidden])){display:flex;flex-direction:column-reverse;gap:12px}
   #errorPanel{border:none;padding:0}
   #errorLog{max-height:27dvh}
   #errorLog li{font-size:13px}
-  #handCompare{width:204px;font-size:11px}
   .training #cue{min-width:268px;font-size:13px;gap:4px 9px;padding:7px 10px 9px}
 }
 @media(max-width:690px) and (orientation:portrait){
-  body.training #game #handStack{align-items:flex-start}
-  body.training #game #handCompare{position:absolute;bottom:calc(100% + 6px);width:208px}
   body.training #game #cue{top:calc(var(--top) + 132px);width:80vw;max-width:345px}
   body.training #game:has(#camDock:not([hidden]) #camView:not([hidden])) #cue{top:30%}
   body.training #game #cue:not([hidden])~#announcer{top:calc(var(--top) + 210px);max-width:93vw;width:max-content;font-size:12px}
@@ -542,14 +496,138 @@ body:not([data-mode="home"]) #practice{display:none}
   .training #count{top:45%}
 }
 @media(max-height:540px) and (orientation:landscape){
-  #handCompare{width:188px;font-size:10.5px}
-  #handCompare th,#handCompare td,#handCompare thead th{padding:3px}
-  .training #holo{width:86px}
   .training #cue{font-size:12px;min-width:265px;padding:4px 10px 6px;gap:2px 9px}
   .training #cue:not([hidden])~#announcer{top:calc(var(--top) + 105px);font-size:11px;max-width:54vw}
   .training #count{top:44%}
 }
-#handCompare{table-layout:fixed}
-#handCompare thead th:first-child{width:17%}
-#handCompare thead th:nth-child(2){width:39%}
-#handCompare thead th:last-child{width:10%}
+
+/* Two independent hand displays, each aligned with its matching input. */
+#pilots{
+  --palm-size:clamp(166px,min(21vw,31dvh),352px);
+  position:absolute;inset:0;pointer-events:none;z-index:2;
+}
+.grip{position:absolute;top:54%;transform:translateY(-50%);width:var(--palm-size);display:flex;align-items:center;flex-direction:column;--tone:#7ffaff}
+#compareLeft{left:var(--edge)}
+#compareRight{right:var(--edge)}
+.grip canvas{width:100%;height:auto;display:block;filter:drop-shadow(0 3px 5px #0018299c)}
+.grip.roll{--tone:#e1c3ff}
+.grip.fist{--tone:#ffbd62}
+.grip.uncertain{--tone:#ffaa71}
+.readout{
+  width:92%;min-width:154px;margin-top:-.6em;font-size:clamp(14px,1.1vw,20px);
+  background:linear-gradient(110deg,#041c2cef,#052234d9);color:#f6fcff;
+  border:1px solid #85dfea6b;border-bottom:2px solid var(--tone);border-radius:6px;
+  padding:7px 12px;box-shadow:0 6px 18px #0617345e;line-height:1.34;
+}
+.sideTitle,.instruction,.detected{display:flex;align-items:center;gap:6px;justify-content:space-between}
+.sideTitle{font-weight:700;color:var(--tone);white-space:nowrap;justify-content:center}
+.sideTitle span{color:#eaf8ff}
+.sideTitle i,.sideTitle em{font-weight:800;font-style:normal}
+.sideTitle b:empty,.sideTitle i:empty,.sideTitle em,.instruction,.detected{display:none}
+.training .sideTitle{justify-content:space-between;margin-bottom:4px;padding-bottom:3px;border-bottom:1px solid #c8ffff35}
+.training .sideTitle :is(b,i){display:none}
+.training :is(.instruction,.detected,.sideTitle em){display:flex}
+.instruction span,.detected span{font-size:.84em;color:#bbd1da}
+.instruction b,.detected b{white-space:nowrap;color:var(--tone)}
+.training .grip[data-state="match"] :is(.detected b,em){color:#7dffce}
+.training .grip[data-state="adjust"] :is(.detected b,em){color:#ffab66}
+.training .grip[data-state="unknown"] :is(.detected b,em){color:#d3d9e0}
+.training .grip{top:55%;width:clamp(185px,min(21vw,31dvh),340px)}
+.training .readout{width:100%;padding:7px 10px}
+#handStack{display:grid;gap:8px;justify-items:stretch}
+#viewBtn,#handBtn .hand-label{
+  width:100%;white-space:nowrap;display:flex;align-items:center;justify-content:center;
+  gap:9px;border-radius:6px;font-size:clamp(14px,1.04vw,18px);padding:10px 14px;
+  border:1px solid #5cefff9e;background:linear-gradient(105deg,#07384df5,#032538e6)
+}
+#viewBtn{border-color:#c1f9ff78;background:#071d2ff0}
+#viewBtn svg{color:var(--ice);width:1.42em;height:1.42em}
+#viewBtn kbd{margin-left:auto}
+#viewBtn:hover,#handBtn:hover .hand-label{color:var(--ice);background:#10516b}
+#viewBtn[aria-pressed="true"]{border-color:var(--ice);color:var(--ice)}
+#sight{
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:min(25vw,310px);height:auto;opacity:.82;
+  stroke:#a1fffc;stroke-width:1.6;filter:drop-shadow(0 1px 2px #002031);pointer-events:none;
+}
+#horizon{stroke-width:1.35;opacity:.81}
+.cockpit .shade{background:linear-gradient(#031629a6,transparent 24%,transparent 71%,#020b161a 85%,#020a1673)}
+.cockpit #instruments{bottom:max(2.2vh,env(safe-area-inset-bottom),14px)}
+.cockpit .gauge{--gauge:clamp(156px,16vw,270px)}
+.cockpit .grip{top:54%}
+.cockpit .grip canvas{filter:drop-shadow(0 0 9px #0ecdf75e) drop-shadow(0 4px 6px #0415268c)}
+.cockpit #handStack{gap:5px}
+.cockpit #viewBtn,.cockpit #handBtn .hand-label{padding-block:8px}
+.cockpit #attitude{background:transparent}
+.cockpit #telemetry{bottom:.3vh}
+.cockpit #sight{display:block}
+#handHold{
+  position:absolute;z-index:6;top:48%;left:50%;transform:translate(-50%,-50%);text-align:center;
+  padding:22px 27px;width:min(375px,48vw);border-radius:10px;border:1px solid #7bf4f6aa;
+  border-top:3px solid var(--gold);background:linear-gradient(140deg,#072b3cf7,#051323f2);
+  box-shadow:0 8px 35px #0006;
+}
+#handHold h2{font-size:clamp(18px,2vw,27px);color:var(--gold)}
+#holdTip{font-weight:500;line-height:1.5;margin:10px 0 0;font-size:15px}
+#holdResume{margin-top:14px;font-size:14px;padding-block:12px}
+#holdResume:disabled{display:none}
+.holding :is(#count,#cue,#announcer,#pointer,#sight){visibility:hidden}
+.holding .shade{background:#00122160}
+#resumeLabel{white-space:normal;line-height:1.2}
+@media(max-width:1000px){
+  #viewBtn,#handBtn .hand-label{font-size:13px;padding:8px 11px}
+  #handStack{gap:6px}
+  .training .grip{width:182px}
+  .training .readout{font-size:13px}
+}
+@media(max-height:660px) and (orientation:landscape){
+  #pilots{--palm-size:clamp(122px,30vh,188px)}
+  .grip,.training .grip,.cockpit .grip{top:54%;width:var(--palm-size)}
+  .training .grip canvas{width:88%}
+  .readout,.training .readout{font-size:12px;min-width:148px;padding:4px 7px}
+  .sideTitle{font-size:12px}
+  #handStack{gap:4px}
+  #viewBtn,#handBtn .hand-label,.cockpit #viewBtn,.cockpit #handBtn .hand-label{font-size:12px;padding:5px 10px}
+}
+@media(max-height:530px) and (orientation:landscape){
+  #pilots{--palm-size:clamp(92px,30vh,152px)}
+  .readout,.training .readout{margin-top:-4px;min-width:131px;font-size:11px;line-height:1.2}
+  .grip,.training .grip,.cockpit .grip{top:55%;width:142px}
+  .grip canvas,.training .grip canvas{width:var(--palm-size)}
+  .training .sideTitle{display:none}
+  .training .grip[data-state="match"] .detected b::after{content:' ✓'}
+  .training .grip[data-state="adjust"] .detected b::after{content:' !'}
+  .cockpit .gauge{--gauge:125px}
+  #handStack{gap:4px}
+  #viewBtn,#handBtn .hand-label,.cockpit #viewBtn,.cockpit #handBtn .hand-label{font-size:11px;padding:4px 7px}
+  body #game #camDock{top:calc(100% + 4px)}
+  #camView{width:98px}
+  #handHold{padding:13px 17px}
+  #holdTip{font-size:13px}
+}
+@media(max-width:690px) and (orientation:portrait){
+  #pilots{--palm-size:clamp(90px,26vw,166px)}
+  #compareLeft{left:6px}
+  #compareRight{right:6px}
+  .grip,.training .grip,.cockpit .grip{width:30vw;top:57%}
+  .grip canvas,.training .grip canvas{width:var(--palm-size)}
+  .readout,.training .readout{width:100%;min-width:0;font-size:clamp(10px,2.85vw,14px);padding:5px 6px;margin-top:-4px}
+  .instruction,.detected{flex-flow:column;gap:0;align-items:center;text-align:center}
+  .instruction span,.detected span{font-size:.88em}
+  .training .sideTitle{justify-content:center;gap:4px;padding-bottom:2px}
+  .sideTitle{white-space:normal;flex-wrap:wrap;gap:3px}
+  #handStack{gap:6px}
+  #viewBtn,#handBtn .hand-label,.cockpit #viewBtn,.cockpit #handBtn .hand-label{font-size:12px;padding:7px 9px;gap:5px}
+  #viewBtn kbd{display:none}
+  #sight{width:43vw}
+  .cockpit .gauge{--gauge:133px}
+  .cockpit #telemetry{bottom:-17px}
+  .cockpit #instruments{bottom:25px}
+  body.cockpit[data-mode="home"] #instruments{bottom:calc(138px + env(safe-area-inset-bottom))}
+  #handHold{width:89vw;padding:14px 17px}
+  #holdTip{font-size:13px}
+  #pointer{top:39%}
+}
+@media(pointer:coarse) and (orientation:landscape){
+  #touchBoost,#touchRoll{height:46px;width:46px;z-index:5}
+  #touchRoll{right:54px}
+}

@@ -154,6 +154,15 @@
       this.bg=frame.slice();
     }
     get tracking(){return this.active&&!!this.points[0]&&!!this.points[1];}
+    get usable(){return this.tracking&&this.points.every(p=>p.reach!==null);}
+    get missing(){
+      if(this.stalled)return 'Camera không có hình mới';
+      if(!this.points[0]&&!this.points[1])return 'Mất dấu hai tay';
+      if(!this.points[0])return 'Mất dấu tay trái';
+      if(!this.points[1])return 'Mất dấu tay phải';
+      if(!this.usable)return 'Chưa thấy trọn hai bàn tay';
+      return '';
+    }
     align(now,gap){
       this.openRequired=this.points.some(p=>p&&(p.reach===null||p.reach<1.43));
       if(!this.points.every(Boolean)||this.openRequired){
@@ -207,7 +216,7 @@
         d.y=follow(d.y,p.y-home.y,20,dt);
       }
       this.grips(now);
-      if(!this.tracking){
+      if(!this.usable){
         this.release();
         return;
       }
@@ -227,6 +236,33 @@
     }
   }
 
+  // Gate the entire simulation, including countdown and AI, before stepping.
+  // The timeout only releases the camera. It never authorizes flight.
+  class HandHold {
+    constructor(){this.reset();}
+    reset(){
+      this.held=false;
+      this.lostAt=null;
+      this.spreadAt=null;
+    }
+    check(hand,now){
+      if(!hand.active||!hand.usable){
+        this.held=true;
+        this.lostAt??=now;
+        this.spreadAt=null;
+        return !hand.active||now-this.lostAt>=1600?'stop':'lost';
+      }
+      this.lostAt=null;
+      if(!this.held)return 'fly';
+      if(hand.launch)this.spreadAt??=now;
+      else this.spreadAt=null;
+      if(this.spreadAt!==null&&now-this.spreadAt>=450){
+        this.reset();return 'resume';
+      }
+      return 'ready';
+    }
+  }
+
   class HandController extends HandPair {
     constructor(video,onLoss,source=()=>navigator.mediaDevices){
       super();
@@ -239,6 +275,7 @@
       this.ctx.setTransform(-1,0,0,1,W,0);
       this.stream=null;
       this.session=0;
+      this.stalled=false;
     }
     async open(){
       this.stop();
@@ -250,6 +287,8 @@
       });
       if(key!==this.session){stream.getTracks().forEach(t=>t.stop());return false;}
       this.stream=stream;
+      this.frameStamp=null;
+      this.frameAt=performance.now();
       stream.getVideoTracks()[0].onended=()=>{
         if(key===this.session){this.stop();this.onLoss('Camera đã ngắt. Bạn có thể tiếp tục bằng phím.');}
       };
@@ -276,10 +315,18 @@
     }
     update(now){
       if(!this.bg||now-this.lastTick<32)return;
-      this.process(this.sample(),now);
+      const v=this.video,track=this.stream?.getVideoTracks()[0];
+      // Re-reading the canvas can otherwise keep a disconnected hand alive.
+      const stamp=v.getVideoPlaybackQuality?.().totalVideoFrames||v.currentTime;
+      const tick=performance.now();
+      if(stamp!==this.frameStamp){this.frameStamp=stamp;this.frameAt=tick;}
+      this.stalled=!track||track.readyState!=='live'||track.muted||!track.enabled||
+        v.paused||v.ended||v.readyState<2||tick-this.frameAt>300;
+      this.process(this.stalled?null:this.sample(),now);
     }
     stop(){
       this.session++;
+      this.stalled=false;
       this.reset();
       if(this.stream)for(const track of this.stream.getTracks()){track.onended=null;track.stop();}
       this.stream=null;
@@ -287,5 +334,5 @@
       this.ctx.clearRect(0,0,W,H);
     }
   }
-  Object.assign(R,{HandPair,HandController});
+  Object.assign(R,{HandPair,HandController,HandHold});
 })(Rush);

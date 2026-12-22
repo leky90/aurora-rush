@@ -128,9 +128,26 @@ in vec3 vPos, vNormal, vTint;
 flat in int mat;
 out vec4 frag;
 uniform vec3 ship, origin;
-uniform float pulse;
+uniform float pulse,brakeSide,rollAngle;
 void main(){
   vec3 p=vPos;
+  if(mat>=10){
+    vec3 n=normalize(vNormal);
+    if(n.z>0.) n=-n;
+    vec3 lightDir=normalize(vec3(.77*cos(rollAngle),.68-.77*sin(rollAngle),-.34));
+    float beam=pow(.5+.5*cos(ship.z*.31416+p.z),5.)*tunnel;
+    float rim=pow(1.-abs(dot(n,normalize(-p))),3.);
+    vec3 fill=mix(vec3(.36,.48,.65),vec3(.22,.38,.56),tunnel);
+    vec3 skin=vTint*(fill+max(dot(n,lightDir),.0)*vec3(.88,.76,.54)*(1.-tunnel*.8));
+    skin+=vec3(.13,.27,.42)*(rim*.50+beam*.38);
+    skin+=vec3(.015,.081,.132)*(turbo+pulse*.4);
+    if(mat==11||mat==12){
+      skin=vTint*(.8+turbo*.19);
+      if(mat==12&&brakeSide*p.x>0.) skin=vec3(1.,.34,.034);
+    }
+    frag=vec4(skin,1.);
+    return;
+  }
   if (p.y<-.03 && mirror<0.) discard;
   // Remove fixtures as the chase camera passes through them.
   if(origin.y==0. && p.z<ship.z-2.9 && (mat==4 || mat==5) && abs(p.x-ship.x)<14.) discard;

@@ -3,7 +3,11 @@
   const $=id=>document.getElementById(id);
   const {clamp,formatTime,stages,LENGTH}=R;
   const body=document.body, panel=$('panel');
-  const synth=new R.Synth(),display=new R.Display($('holo'));
+  const synth=new R.Synth(),display=new R.Display($('holoLeft'),$('holoRight'));
+  const hold=new R.HandHold();
+  let requiresHands=false,cameraFromPause=false;
+  const initialView=new URLSearchParams(location.search).get('view');
+  let cockpit=initialView==='cockpit';
   const race=new R.Race(event);
   // A separate presentation pose lets the pilot check gestures before the
   // countdown without moving the race clock, charge, rivals or checkpoint state.
@@ -38,7 +42,9 @@
     if(mode!=='count'||next!=='race')clearControls();
     mode=next;body.dataset.mode=mode;
     body.classList.toggle('training',race.training);
-    $('handCompare').hidden=!race.training;
+    resetHold();
+    if(next==='home'||next==='finish')requiresHands=false;
+    if(next==='home')coach.review=null;
     $('announcer').classList.remove('error');
     $('segmentActions').hidden=$('paceBar').hidden=$('pauseChoose').hidden=!race.training;
     $('touchBrakes').hidden=race.course.kind!=='brake';
@@ -50,6 +56,12 @@
   }
   function close(){
     if(page==='camera'&&!hand.active)disconnect();
+    if(page==='camera'&&cameraFromPause){
+      cameraFromPause=false;
+      setText('pauseMessage',hand.active?'Đã nhận đủ hai tay. Chọn tiếp tục khi sẵn sàng.':'Camera đã tắt. Chọn cách tiếp tục.');
+      show('pause','Tạm dừng');
+      return;
+    }
     if(page==='camera'&&cameraFromTraining){
       cameraFromTraining=false;
       show('training','Luyện tập');
@@ -75,6 +87,7 @@
   function start(course=R.raceCourse,pace){
     synth.unlock();
     if(panel.open)close();
+    requiresHands=hand.active;
     race.reset(course,pace);
     previousStage=-1;
     change('count');
@@ -121,7 +134,10 @@
     show('finish',race.rank===1?'Về nhất!':'Về đích hạng '+race.rank+' / 4');
   }
   function cameraEnded(message){
-    openingCamera=false;refreshCamera();
+    if(requiresHands&&mode==='summary'){
+      coach.loop=false;$('loopAfter').checked=false;
+    }
+    openingCamera=false;resetHold();refreshCamera();
     $('pauseCam').hidden=true;
     if(page==='camera'){showCameraFailure(message);return;}
     if(mode==='home')inform(message,3);else pause(message);
@@ -154,6 +170,12 @@
       toggle.querySelector('use').setAttribute('href',on?'#camera':'#camOff');
     }
     $('pauseCam').hidden=$('summaryCam').hidden=!on;
+    if(page==='pause'){
+      const needPilot=requiresHands&&!hand.active;
+      $('reconnectHands').hidden=!needPilot;
+      $('closeBtn').hidden=needPilot;
+      setText('resumeLabel',needPilot?'Tiếp tục bằng phím / chạm':'Tiếp tục');
+    }
     if(page==='training')setText('trainHandsText',hand.active?'Tắt camera':'Lái bằng hai tay');
     dock.hidden=!on||panel.open;
     if(cornerVideo.srcObject!==stream){
@@ -162,7 +184,7 @@
     }
     if(dock.hidden||$('camView').hidden)return;
     const [left,right]=hand.points;
-    setText('pairCount',hand.active?Number(!!left)+Number(!!right)+'/2':'Camera');
+    setText('pairCount',hand.active?Number(!!left)+Number(!!right)+'/2':'Chỉ xem · H để lái');
     $('pairCount').classList.toggle('warn',hand.active&&!hand.tracking);
     $('pairMarkers').toggleAttribute('hidden',!hand.active);
     if(!hand.active)return;
@@ -180,7 +202,17 @@
       line.setAttribute('stroke',hand.thrust?'#ffda4e':'#6ef7ff');
     }
   }
+  function resetHold(){
+    hold.reset();
+    $('handHold').hidden=true;
+    body.classList.remove('holding');
+  }
   function disconnect(){
+    if(requiresHands&&mode==='summary'){
+      coach.loop=false;
+      $('loopAfter').checked=false;
+    }
+    resetHold();
     openingCamera=false;
     hand.stop();refreshCamera();
   }
@@ -203,15 +235,24 @@
       if(hand.session===key)openingCamera=false;
     }
   }
+  function stopCamera(){
+    disconnect();
+    if(requiresHands&&(mode==='race'||mode==='count')&&!panel.open){
+      pause('Đã tắt camera. Hiệu chỉnh lại hai tay hoặc chọn chơi bằng phím và cảm ứng.');
+    }else inform('Đã tắt camera');
+  }
   async function toggleCamera(){
-    if(hand.stream||openingCamera){disconnect();inform('Đã tắt camera');return;}
+    if(hand.stream||openingCamera){stopCamera();return;}
     if(await connect()&&mode==='home')inform('Chọn “Lái bằng hai tay” để hiệu chỉnh',2.6);
     refreshCamera();
   }
   async function camera(){
-    if(hand.active){disconnect();inform('Đã tắt camera');return;}
+    if(hand.active){stopCamera();return;}
     if(openingCamera)return;
-    cameraFromTraining=page==='training';
+    if(page!=='camera'){
+      cameraFromTraining=page==='training';
+      cameraFromPause=page==='pause';
+    }
     show('camera','Lái bằng hai tay');
     $('preview').hidden=false;$('camError').hidden=true;$('sampleTargets').hidden=true;
     $('alignmentStatus').hidden=true;$('gestureGuide').hidden=false;
@@ -253,13 +294,14 @@
     $('alignment').firstElementChild.style.transform='scaleX('+hand.progress+')';
     setText('alignmentStatus',hand.openRequired?'Xòe rõ các ngón tay, giữ cổ tay thẳng':left&&right?'Giữ yên cả hai tay…':left?'Đưa tay phải vào vòng':right?'Đưa tay trái vào vòng':'Chờ hai lòng bàn tay');
     if(hand.active){
+      if(mode==='race'||mode==='count')requiresHands=true;
       close();
       synth.event('button');
       inform(mode==='home'?'Dang hai tay để xuất phát':'Đã nhận cả hai tay',2.2);
     }
   }
   function gestureStart(now){
-    if(mode!=='home'||!hand.tracking||!hand.launch){spreadSince=null;return;}
+    if(mode!=='home'||!hand.usable||!hand.launch){spreadSince=null;return;}
     if(spreadSince===null)spreadSince=now;
     if(now-spreadSince>=450){spreadSince=null;start();}
   }
@@ -278,13 +320,19 @@
     }catch{inform('Trình duyệt chưa cho phép toàn màn hình',2);}
   }
   function dismiss(){
-    if(page==='finish')return;
+    if(page==='finish'||(page==='pause'&&requiresHands&&!hand.active))return;
     if(page==='summary'){coach.menu();return;}
     if(page==='training'&&mode==='summary'){coach.summary(!!hand.stream);return;}
     close();
   }
   panel.addEventListener('cancel',e=>{e.preventDefault();dismiss();});
-  $('closeBtn').onclick=$('gotIt').onclick=$('cancelCam').onclick=$('resumeBtn').onclick=dismiss;
+  $('closeBtn').onclick=$('gotIt').onclick=$('cancelCam').onclick=dismiss;
+  $('reconnectHands').onclick=camera;
+  $('resumeBtn').onclick=()=>{
+    requiresHands=hand.active;
+    resetHold();
+    close();
+  };
   $('startBtn').onclick=$('retry').onclick=()=>start();
   $('restartBtn').onclick=()=>race.training?coach.repeat():start();
   $('menuBtn').onclick=$('home').onclick=home;
@@ -292,6 +340,16 @@
     disconnect();$('pauseCam').hidden=true;
     setText('pauseMessage','Đã tắt camera. Dùng bàn phím hoặc kéo để tiếp tục lái.');
   };
+  function setView(pov){
+    cockpit=pov;
+    body.classList.toggle('cockpit',pov);
+    $('viewBtn').setAttribute('aria-pressed',String(pov));
+    $('viewBtn').title=(pov?'Góc bám sau':'Góc buồng lái')+' (V)';
+    setText('viewLabel',pov?'Góc bám sau':'Buồng lái');
+    $('sight').toggleAttribute('hidden',!pov);
+    previousDrawNeeded=true;
+  }
+  $('viewBtn').onclick=()=>setView(!cockpit);
   $('camSwitch').onclick=toggleCamera;
   $('camHide').onclick=()=>hidePicture(true);
   $('camShow').onclick=()=>hidePicture(false);
@@ -323,7 +381,7 @@
         if(delta){e.preventDefault();coach.adjust(delta);return;}
       }
     }
-    if(page==='training'&&e.code==='KeyH'&&!e.repeat)camera();
+    if((page==='training'||(page==='pause'&&requiresHands&&!hand.active))&&e.code==='KeyH'&&!e.repeat)camera();
     if(panel.open)return;
     if((e.code==='Enter'||(e.code==='Space'&&mode==='home'))&&e.target instanceof HTMLButtonElement)return;
     if(['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Space','Enter','Escape'].includes(e.code))e.preventDefault();
@@ -331,6 +389,7 @@
     keys.add(e.code);
     if(e.code==='Enter'&&mode==='home')start();
     if(e.code==='KeyT'&&mode==='home')coach.menu();
+    if(e.code==='KeyV')setView(!cockpit);
     if(e.code==='KeyM')toggleSound();
     if(e.code==='KeyF'&&!$('fullBtn').hidden)fullscreen();
     if(e.code==='KeyC')toggleCamera();
@@ -343,7 +402,7 @@
     if(page==='camera')close();
     const wasOn=!!hand.stream;
     disconnect();clearControls();$('pauseCam').hidden=true;
-    pause(wasOn?'Camera đã tắt khi bạn rời thẻ. Nhấn H để bật lại sau khi tiếp tục.':'');
+    pause(wasOn?'Camera đã tắt khi bạn rời thẻ. Chọn cách tiếp tục.':'');
     synth.update(race,'pause');
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)privacyStop();previous=0;});
@@ -401,6 +460,7 @@
     const {bank,brake,z,edge,boosting,surge}=race;
     const degrees=bank*180/Math.PI;
     $('wings').setAttribute('transform','rotate('+(-degrees)+' 22 22)');
+    if(cockpit)$('horizon').setAttribute('transform','rotate('+(degrees*(calm?.20:1))+')');
     setText('degrees',Math.round(Math.abs(degrees))+'°');
     const title=brake?(brake<0?'Phanh trái':'Phanh phải'):surge>0?'Bứt tốc':edge?'Dựng cánh':boosting?'Tăng tốc':'';
     setText('maneuver',title);
@@ -410,7 +470,7 @@
     const slot=hazard?.slot&&(race.training||hazard.z-z<=535);
     const cue=$('cue');
     if(race.training){
-      const playing=mode==='race'&&!panel.open;
+      const playing=mode==='race'&&!panel.open&&!hold.held;
       const guide=coach.guidance(hand,matchMedia('(pointer:coarse)').matches,mode==='count'?count:0,playing,synth);
       const feedback=coach.latestFeedback();
       if(feedback&&playing){
@@ -454,7 +514,7 @@
     $('travel').style.transform='scaleX('+progress+')';
     $('marker').style.left=(100*progress)+'%';
     setText('rank',rank);setText('gates',hits+' / '+gates.length);setText('timer',formatTime(race.time));
-    setText('speed',demo?Math.round(1012+11*Math.sin(clock*1.48)+4*Math.sin(clock*4.73)+pose.boost*227-Math.abs(pose.brake)*158):Math.round(race.speed));
+    setText('speed',demo||mode==='count'?0:Math.round(race.speed));
     setText('charge',Math.round(charge)+'%');setText('powerLabel',boosting?'Tăng tốc':'Năng lượng');
     body.classList.toggle('burning',boosting);
     cells.forEach((cell,i)=>cell.classList.toggle('full',i<Math.round(charge*.24)));
@@ -483,24 +543,22 @@
       pillar.style.left=percent(hazard.x);
       pillar.style.width=(hazard.width+R.hull(race.bank).halfWidth)*200/64+'%';
     }
-    $('gestureStates').hidden=race.training||(!hand.active&&!hand.stream);
-    if(!$('gestureStates').hidden){
-      for(const [i,side] of [[0,'Left'],[1,'Right']]){
-        const status=hand.gesture(i);
-        const {x:offsetX,y:offsetY}=hand.offsets[i];
-        const gesture=$('gesture'+side);
-        setText(gesture.id,status);
-        gesture.parentElement.classList.toggle('fist',status==='Nắm');
-        gesture.parentElement.classList.toggle('uncertain',!['Xòe','Nắm'].includes(status));
-        const direction=Math.round(Math.atan2(offsetY,offsetX)*4/Math.PI);
-        const arrow=hand.active&&hand.points[i]&&Math.hypot(offsetX,offsetY)>5?'→↘↓↙←↖↑↗'[(direction+8)%8]:'';
-        setText('height'+side,arrow);
-      }
+    for(const [i,side] of [[0,'Left'],[1,'Right']]){
+      const status=hand.gesture(i);
+      const {x:offsetX,y:offsetY}=hand.offsets[i];
+      const grip=$('compare'+side);
+      const isClosed=hand.active?status==='Nắm':boosting||pose.brake===(i?1:-1);
+      grip.classList.toggle('fist',isClosed);
+      grip.classList.toggle('uncertain',hand.active&&!['Xòe','Nắm'].includes(status));
+      grip.classList.toggle('roll',!!pose.edge);
+      const fallback=pose.brake===(i?1:-1)?'Phanh':boosting?'Tăng tốc':pose.edge?'90°':hand.stream?'Chỉ xem':'';
+      setText('gesture'+side,hand.active?status:fallback);
+      const direction=Math.round(Math.atan2(offsetY,offsetX)*4/Math.PI);
+      setText('height'+side,hand.active&&hand.points[i]&&Math.hypot(offsetX,offsetY)>5?'→↘↓↙←↖↑↗'[(direction+8)%8]:'');
     }
-    const missing=hand.active&&!hand.tracking;
-    const which=hand.points[0]?'Thiếu tay phải':hand.points[1]?'Thiếu tay trái':'Thiếu hai tay';
-    setText('handStatus',!hand.active?'Lái bằng hai tay':missing?which:'Tắt camera');
-    $('handBtn').classList.toggle('tracking',hand.tracking);
+    const missing=hand.active&&!hand.usable;
+    setText('handStatus',!hand.active?'Lái bằng hai tay':'Tắt camera');
+    $('handBtn').classList.toggle('tracking',hand.usable);
     $('handBtn').classList.toggle('lost',missing);
     body.classList.toggle('with-hands',hand.active);
     $('handHint').hidden=!hand.active;
@@ -514,23 +572,52 @@
     if(!pointer.hidden)pointer.className='live '+(g.x<x?'left':'right');
     if(!panel.open&&now-lastPaint>32){
       const u=hand.active?hand.aim.x:demo?-pose.bank/(Math.PI*.5):x/32,v=hand.active?hand.aim.y:(y-9)/10;
-      display.paint(calm?0:clock,u,v,hand.active?hand:null,boosting||hand.thrust,demo,pose.brake);
+      display.paint(calm?0:now/1000,u,v,hand.active?hand:null,hand.active?hand.thrust:boosting,demo,pose.brake,pose.edge);
       lastPaint=now;
     }
+  }
+  function releaseHold(){
+    resetHold();previous=0;clearControls();
+    synth.event('button');
+    inform('Tiếp tục',.5);
+  }
+  $('holdResume').onclick=()=>{
+    hand.update(performance.now());
+    if(hold.held&&hand.usable)releaseHold();
+  };
+  function freezeForHands(now){
+    if(!requiresHands||(mode!=='race'&&mode!=='count'))return false;
+    const state=hold.check(hand,now);
+    if(state==='fly')return false;
+    if(state==='resume'){releaseHold();return true;}
+    if(state==='stop'){
+      disconnect();
+      pause('Không nhận đủ hai tay trong 1,6 giây. Camera đã tắt, vị trí của bạn được giữ nguyên.');
+      return true;
+    }
+    if($('handHold').hidden){
+      clearControls();
+      body.classList.add('holding');
+      $('handHold').hidden=false;
+      synth.update(race,'pause');
+    }
+    const ready=state==='ready';
+    setText('holdTitle',ready?'Đã nhận lại hai tay':hand.missing);
+    setText('holdTip',ready?'Xòe và dang hai tay để tiếp tục, hoặc nhấn nút bên dưới.':'Đã dừng. Đưa cả hai bàn tay trở lại khung camera.');
+    $('holdResume').disabled=!ready;
+    return true;
   }
   function frame(now){
     if(document.hidden){previous=0;requestAnimationFrame(frame);return;}
     const raw=previous?(now-previous)/1000:0,dt=Math.min(.125,raw);previous=now;
     if(page==='camera'&&camStep===1)alignHands(now);
     if(page==='summary')coach.tick(dt);
-    if(!panel.open){
+    if(!panel.open)hand.update(now);
+    const frozen=!panel.open&&freezeForHands(now);
+    if(!panel.open&&!frozen){
       clock+=dt;
-      hand.update(now);
       if(mode==='home')rehearse(dt);
       gestureStart(now);
-      if(hand.active&&!hand.tracking&&now-hand.seen>1600&&(mode==='race'||mode==='count')){
-        disconnect();pause('Không thấy đủ hai tay trong 1,6 giây nên camera đã tắt. Tiếp tục bằng phím hoặc nhấn H sau khi trở lại để hiệu chỉnh.');
-      }
       if(mode==='count'&&!panel.open){
         count-=dt;
         const digit=Math.ceil(count);
@@ -558,9 +645,9 @@
         }
       }
     }
-    if(previousDrawNeeded||(!panel.open&&(mode!=='home'||now-lastRender>31))){
+    if(previousDrawNeeded||(!panel.open&&!frozen&&(mode!=='home'||now-lastRender>31))){
       lastRender=now;
-      renderer.render(mode==='home'?previewShip:race,clock,mode==='home',calm);
+      renderer.render(mode==='home'?previewShip:race,clock,mode==='home',calm,cockpit);
       previousDrawNeeded=false;
     }
     updateHUD(now);
@@ -571,6 +658,7 @@
   $('scene').addEventListener('webglcontextlost',e=>{e.preventDefault();privacyStop();problem('Mất kết nối bộ xử lý đồ họa. Tải lại trang để chơi tiếp.');});
   window.addEventListener('resize',()=>{renderer?.resize();previousDrawNeeded=true;});
   try{
+    setView(cockpit);
     renderer=new R.Renderer($('scene'));
     frame(performance.now());
     $('loading').hidden=true;

@@ -137,11 +137,11 @@
       write('cueWhen',guide.when);
       write('cueDetail',guide.detail);
       $('cueRail').style.transform='scaleX('+guide.fraction+')';
-      write('expectedLabel',guide.active?'Cần làm':'Sắp làm');
       guide.pair.forEach((p,i)=>{
         const side=i?'Right':'Left';
         const row=$('compare'+side);
         row.dataset.state=p.state;
+        write('expected'+side,guide.active?'Cần làm':'Sắp làm');
         write('need'+side,p.expected.label);
         write('seen'+side,p.actual.label);
         write('match'+side,({match:'✓',adjust:'!',wait:'…',unknown:'—'})[p.state]);
