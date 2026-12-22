@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#091c27">
+  <meta name="description" content="Aurora Rush · Đua phi thuyền trong hẻm núi, rừng và đường hầm. Lái bằng hai tay, phím hoặc cảm ứng.">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Aurora Rush · Đua phi thuyền</title>
+  <link rel="icon" href="mark.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="home">
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="sound" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="quiet" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6"/></symbol>
+    <symbol id="question" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.25"/><path d="M9 9a3 3 0 1 1 4.7 2.6c-1.1.7-1.7 1-1.7 2.4m0 3h.01"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5M9 20H4v-5"/></symbol>
+    <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/></symbol>
+    <symbol id="pause" viewBox="0 0 24 24"><path stroke-width="4" d="M8 5v14m8-14v14"/></symbol>
+    <symbol id="exit" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><rect x="2" y="5" width="13" height="14" rx="2"/><path d="m15 10 7-4v12l-7-4z"/></symbol>
+    <symbol id="camOff" viewBox="0 0 24 24"><path d="m3 3 18 18M3 6q-1 0-1 2v9a2 2 0 0 0 2 2h9q2 0 2-2M8 5h5a2 2 0 0 1 2 2v3l7-4v11l-3-2"/></symbol>
+    <symbol id="moveCam" viewBox="0 0 24 24"><path d="M3 12h18m-5-5 5 5-5 5M8 7l-5 5 5 5"/></symbol>
+    <symbol id="hideCam" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+    <symbol id="replayIcon" viewBox="0 0 24 24"><path d="M4 10a8 8 0 1 1 1.7 7M4 4v6h6"/></symbol>
+    <symbol id="trainerIcon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4"/><path d="m12 12 8-8m-3 0 3-3v3h3l-3 3h-3z"/></symbol>
+    <symbol id="advance" viewBox="0 0 28 24"><path fill="currentColor" stroke="none" d="M0 2h7l8 10-8 10H0l8-10zm12 0h7l8 10-8 10h-7l8-10z"/></symbol>
+    <symbol id="bolt" viewBox="0 0 18 24"><path fill="currentColor" stroke="none" d="M9 1h8l-6 9h6L3 24l4-11H1z"/></symbol>
+    <symbol id="mountain" viewBox="0 0 28 24"><path d="m2 20 9-16 5 9 4-6 7 13zm6-10 3 2 3-2m2 3 4 7"/></symbol>
+    <symbol id="forest" viewBox="0 0 24 24"><path d="M7.5 18h-6l4-6h-2l5-9 5 9h-2l3.5 6zm1 0v4M14 9l3-5 5 9h-2l3 5h-6m0 0v4"/></symbol>
+    <symbol id="tunnel" viewBox="0 0 24 24"><path d="M2 20v-7a10 10 0 0 1 20 0v7H2Zm4 0v-7a6 6 0 0 1 12 0v7m-6 0v-3"/></symbol>
+    <symbol id="flag" viewBox="0 0 24 24"><path d="M5 3v19M5 5c6-5 9 4 16-1v10c-7 5-10-4-16 1"/></symbol>
+    <symbol id="gate" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M1 12h5m12 0h5M12 1v5m0 12v5"/></symbol>
+    <symbol id="clock" viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M9 2h6m-3 0v4m0 8 3-4m3-2 2-2"/></symbol>
+    <symbol id="keys" viewBox="0 0 24 24"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M19 9h.1M5 12h.1m3.4 0h.1m3.4 0h.1m3.4 0h.1M19 12h.1M8 15h8"/></symbol>
+  </svg>
+  <main id="game" aria-label="Aurora Rush">
+    <canvas id="scene" aria-label="Đường đua 3D"></canvas>
+    <div class="shade"></div>
+    <header>
+      <h1 class="logo" aria-label="Aurora Rush">
+        <img src="mark.svg" alt="">
+        <svg viewBox="0 0 273 27" aria-hidden="true">
+          <g fill-rule="evenodd" transform="translate(6 1) skewX(-13)">
+            <path fill="white" d="M0 24 11 0h9l11 24h-8l-2-5H10l2-5h7l-4-9-8 19zM31 0h7v15q0 3 3 3h7q3 0 3-3V0h7v16q0 8-8 8H39q-8 0-8-8zm31 0h20q7 0 7 6v4q0 5-6 6l7 8h-9l-9-11h8q2 0 2-2V8q0-2-2-2H69v18h-7zm37 0h13q8 0 8 8v8q0 8-8 8H99q-8 0-8-8V8q0-8 8-8zm2 6q-3 0-3 3v6q0 3 3 3h9q3 0 3-3V9q0-3-3-3zm23-6h20q7 0 7 6v4q0 5-6 6l7 8h-9l-9-11h8q2 0 2-2V8q0-2-2-2h-11v18h-7zm28 24 11-24h9l11 24h-8l-2-5h-11l2-5h7l-4-9-8 19z"/>
+            <path fill="var(--ice)" transform="translate(190 0) scale(.675 1)" d="M0 0h20q7 0 7 6v4q0 5-6 6l7 8h-9l-9-11h8q2 0 2-2V8q0-2-2-2H7v18H0zm31 0h7v15q0 3 3 3h7q3 0 3-3V0h7v16q0 8-8 8H39q-8 0-8-8zm32 18h18v-3H70q-8 0-8-7 0-8 8-8h18v6H70v3h11q8 0 8 7 0 8-8 8H63zm30-18h7v9h12V0h7v24h-7v-9h-12v9h-7z"/>
+          </g>
+        </svg>
+      </h1>
+      <div class="standings live"><div><span>Hạng</span> <b id="rank">4</b><em>/ 4</em></div><div class="gate-score"><svg><use href="#gate"/></svg><span id="gates">0 / 31</span></div></div>
+      <div id="segmentActions" hidden>
+        <button id="chooseSegment" title="Đổi đoạn tập (T)"><span id="segmentTitle"></span><span id="segmentScore"></span></button>
+        <button class="icon" id="restartSegment" aria-label="Tập lại đoạn này" title="Tập lại đoạn này (R)"><svg><use href="#replayIcon"/></svg></button>
+      </div>
+      <div id="course">
+        <div class="stage-row"><svg><use id="biome" href="#mountain"/></svg><strong id="zone">Hẻm Đá Đỏ</strong><span id="distance">18,6 km</span></div>
+        <div class="track"><i id="travel"></i><i></i><i></i><i></i><b id="marker"></b></div>
+      </div>
+      <nav>
+        <span class="timer live"><svg><use href="#clock"/></svg><b id="timer">00:00.00</b></span>
+        <div id="paceBar" role="group" aria-label="Tốc độ tập" hidden>
+          <button id="paceDown" aria-label="Giảm tốc độ tập" title="Giảm 100 km/h (−)">−</button>
+          <span title="Tốc độ cơ bản"><b id="paceValue">500</b> km/h</span>
+          <button id="paceUp" aria-label="Tăng tốc độ tập" title="Tăng 100 km/h (+)">+</button>
+        </div>
+        <button id="camSwitch" class="icon" title="Bật camera (C)" aria-label="Bật camera" aria-pressed="false"><svg><use href="#camOff"/></svg></button>
+        <button id="soundBtn" class="icon" title="Tắt âm thanh (M)" aria-label="Tắt âm thanh"><svg><use href="#sound"/></svg></button>
+        <button id="helpBtn" class="icon" title="Cách chơi" aria-label="Cách chơi"><svg><use href="#question"/></svg></button>
+        <button id="fullBtn" class="icon" title="Toàn màn hình (F)" aria-label="Toàn màn hình"><svg><use href="#expand"/></svg></button>
+        <button id="pauseBtn" class="icon live" title="Tạm dừng (Esc)" aria-label="Tạm dừng"><svg><use href="#pause"/></svg></button>
+      </nav>
+      <aside id="camDock" aria-label="Hình camera" hidden>
+        <div id="camView">
+          <video id="cornerVideo" muted autoplay playsinline disablepictureinpicture></video>
+          <svg id="pairMarkers" viewBox="0 0 160 120" aria-hidden="true" hidden>
+            <line id="palmLine"/><circle id="palmLeft" r="5"/><circle id="palmRight" r="5"/>
+          </svg>
+          <span id="pairCount"></span>
+          <div class="cam-tools">
+            <button id="camSide" aria-label="Chuyển camera sang phải" title="Chuyển camera sang phải"><svg><use href="#moveCam"/></svg></button>
+            <button id="camHide" aria-label="Ẩn hình camera" title="Ẩn hình, vẫn giữ camera bật"><svg><use href="#hideCam"/></svg></button>
+          </div>
+        </div>
+        <button id="camShow" aria-label="Hiện hình camera" hidden><svg><use href="#camera"/></svg>Hiện hình</button>
+      </aside>
+    </header>
+    <div id="practice" hidden></div>
+    <div id="cue" class="live" hidden>
+      <span id="cueWhen"></span><span id="cueText"></span><b id="cueDistance"></b>
+      <span id="cueDetail"></span><i id="cueRail"></i>
+    </div>
+    <div id="announcer" role="status"></div>
+    <div id="count" aria-live="polite"></div>
+    <div id="pointer" class="live" hidden><svg><use href="#advance"/></svg></div>
+    <div id="touchField" class="live" aria-hidden="true"></div>
+    <section id="instruments" aria-label="Bàn điều khiển">
+      <div id="handStack">
+        <table id="handCompare" aria-label="So sánh cử chỉ từng tay" hidden>
+          <thead><tr><th scope="col">Tay</th><th scope="col" id="expectedLabel">Sắp làm</th><th scope="col">Đang nhận</th><th scope="col" aria-label="Khớp"></th></tr></thead>
+          <tbody>
+            <tr id="compareLeft"><th scope="row">Trái</th><td id="needLeft"></td><td id="seenLeft"></td><td id="matchLeft"></td></tr>
+            <tr id="compareRight"><th scope="row">Phải</th><td id="needRight"></td><td id="seenRight"></td><td id="matchRight"></td></tr>
+          </tbody>
+        </table>
+        <div id="gestureStates" aria-label="Cử chỉ nhận diện" hidden>
+          <div><span>Tay trái</span><b id="gestureLeft"></b><i id="heightLeft"></i></div>
+          <div><span>Tay phải</span><b id="gestureRight"></b><i id="heightRight"></i></div>
+        </div>
+      <button id="handBtn" aria-label="Bật camera để lái bằng hai tay" title="Bật camera để lái bằng hai tay (H)">
+        <canvas id="holo" width="540" height="320"></canvas>
+        <span class="hand-label"><svg><use href="#camera"/></svg><strong id="handStatus">Lái bằng hai tay</strong><i></i></span>
+      </button>
+      </div>
+      <div id="launch">
+        <div id="launchActions">
+          <button class="primary" id="startBtn">Xuất phát <svg><use href="#advance"/></svg></button>
+          <button id="trainingBtn" title="Luyện tập (T)"><svg><use href="#trainerIcon"/></svg>Luyện tập</button>
+        </div>
+        <div class="hint desktop-hint"><kbd>WASD</kbd> Lái <span></span><kbd>Shift</kbd> Dựng cánh <span></span><kbd>Space</kbd> Tăng tốc</div>
+        <div id="handHint" class="hint" hidden>Dang hai tay để xuất phát</div>
+        <div class="hint touch-hint">Kéo để lái · Giữ ⚡ để tăng tốc</div>
+      </div>
+      <div id="telemetry" class="live">
+        <div id="attitude">
+          <svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="19" opacity=".44"/><path d="M1 22h5m32 0h5M22 1v4m0 34v4" opacity=".7"/><path id="wings" d="M6 22h11l5-6 5 6h11m-16 0v5"/></svg>
+          <b id="degrees">0°</b><span id="maneuver"></span>
+        </div>
+        <div class="navigator" aria-hidden="true"><div id="opening"></div><div id="pillar"></div><div id="craft"></div></div>
+        <span id="altitude">9 m</span><i></i><span id="gateRange">114 m</span></div>
+      <div class="gauge">
+        <div class="speedline"><b id="speed">1012</b><em>km/h</em></div>
+        <div class="cells" id="cells" aria-hidden="true"></div>
+        <div class="power"><svg><use href="#bolt"/></svg><span id="powerLabel">Năng lượng</span><b id="charge">100%</b></div>
+      </div>
+      <div id="touchBrakes" hidden><button id="brakeLeft">Phanh trái</button><button id="brakeRight">Phanh phải</button></div>
+      <button id="touchRoll" class="live" aria-label="Giữ để dựng cánh">90°</button>
+      <button id="touchBoost" aria-label="Giữ để tăng tốc" class="live"><svg><use href="#bolt"/></svg></button>
+    </section>
+    <div id="loading">Đang chuẩn bị đường đua…</div>
+    <noscript>Hãy bật JavaScript để chạy trò chơi.</noscript>
+  </main>
+  <dialog id="panel" aria-labelledby="panelTitle">
+    <div class="modal-head"><h2 id="panelTitle"></h2>
+      <button id="trainHands" hidden><svg><use href="#camera"/></svg><span id="trainHandsText">Lái bằng hai tay</span></button>
+      <button class="icon" id="closeBtn" aria-label="Đóng"><svg><use href="#exit"/></svg></button></div>
+    <section data-page="training" hidden>
+      <div id="drillTypes" role="group" aria-label="Kỹ năng cần tập">
+        <button data-kind="slalom" aria-pressed="true"><svg viewBox="0 0 44 30"><path d="M7 26 28 19 12 11 34 4m-7-2 7 2-3 7"/><circle cx="8" cy="10" r="3"/><circle cx="34" cy="20" r="3"/></svg>Zíc zắc</button>
+        <button data-kind="brake" aria-pressed="false"><svg viewBox="0 0 44 30"><path d="M6 5 1 15l5 10M38 5l5 10-5 10M17 11v8m10-8v8"/><circle cx="22" cy="15" r="12"/></svg>Phanh từng bên</button>
+        <button data-kind="slot" aria-pressed="false"><svg viewBox="0 0 44 30"><path d="M22 2v26M5 5h7v20H5m34-20h-7v20h7M16 16l6-4 6 4"/></svg>Lách khe 90°</button>
+      </div>
+      <label for="segmentList" class="settingLabel">Đoạn tập <span id="segmentLength"></span></label>
+      <select id="segmentList"></select>
+      <p id="trainingTip"></p>
+      <label class="settingLabel" for="trainingSpeed">Tốc độ cơ bản <output id="speedChoice" for="trainingSpeed"></output></label>
+      <input type="range" min="200" max="1200" step="100" value="500" id="trainingSpeed">
+      <div id="paceLimits"><span>200 km/h</span><span>1.200 km/h</span></div>
+      <label class="row">Tự lặp sau 3 giây<input id="autoRepeat" type="checkbox"></label>
+      <button id="beginDrill" class="primary">Bắt đầu tập <svg><use href="#advance"/></svg></button>
+      <button id="trainingHome" class="link" hidden>Về màn hình chính</button>
+    </section>
+    <section data-page="summary" hidden>
+      <div id="summaryCore">
+      <p id="resultSegment"></p>
+      <div id="resultMetric"></div>
+      <p id="resultAdvice"></p>
+      <div class="row">Thời gian<b id="resultTime"></b></div>
+      <div class="row">Va chạm<b id="resultCrashes"></b></div>
+      <label class="row">Tự lặp sau 3 giây<input id="loopAfter" type="checkbox"></label>
+      <button id="repeatSegment" class="primary">Tập lại đoạn này</button>
+      <div class="actions"><button id="resultChoose">Chọn bài</button><button id="nextSegment">Đoạn kế tiếp</button></div>
+      <button class="link" id="summaryCam" hidden>Tắt camera</button>
+      <button class="link" id="summaryHome">Về màn hình chính</button>
+      </div>
+      <div id="errorPanel" hidden>
+        <h3 id="errorHeading">Điểm cần sửa</h3>
+        <p>Vị trí tính từ đầu đoạn tập</p>
+        <ol id="errorLog" tabindex="0" aria-labelledby="errorHeading"></ol>
+      </div>
+    </section>
+    <section data-page="pause" hidden>
+      <p id="pauseMessage"></p>
+      <button id="pauseCam" class="link" hidden>Tắt camera</button>
+      <button id="pauseChoose" class="link" hidden>Chọn đoạn tập khác</button>
+      <button id="resumeBtn" class="primary">Tiếp tục <svg><use href="#advance"/></svg></button>
+      <div class="actions"><button id="restartBtn">Đua lại</button><button id="menuBtn">Về màn hình chính</button></div>
+    </section>
+    <section data-page="help" hidden>
+      <p>Vượt ba đối thủ trên đường đua 18,6 km. Bay qua <strong>vòng xanh</strong> để nạp năng lượng và tăng tốc độ hành trình. Tránh cột cam và hai bờ sông. Trên thước ngang, đưa mũi tên trắng vào vùng xanh và tránh vạch cam.</p>
+      <div class="row"><span><kbd>A</kbd> <kbd>D</kbd> hoặc <kbd>←</kbd> <kbd>→</kbd></span><b>Lái trái / phải</b></div>
+      <div class="row"><span><kbd>W</kbd> <kbd>S</kbd> hoặc <kbd>↑</kbd> <kbd>↓</kbd></span><b>Lên / xuống</b></div>
+      <div class="row"><kbd>Shift</kbd><b>Giữ để dựng cánh 90°</b></div>
+      <div class="row"><span><kbd>Q</kbd> <kbd>E</kbd></span><b>Phanh trái / phải</b></div>
+      <div class="row"><kbd>Space</kbd><b>Giữ để tăng tốc</b></div>
+      <div class="row"><kbd>Esc</kbd><b>Tạm dừng / tiếp tục</b></div>
+      <p><b>Luyện tập</b> · Nhấn T để chọn đoạn, R để tập lại, N để sang đoạn kế tiếp. Dùng − và + để chỉnh tốc độ cơ bản. Cử chỉ từng tay hiện trên bàn điều khiển, kể cả khi ẩn hình camera.</p>
+      <p><b>Trong bài tập</b> · “Sắp làm” báo trước tư thế tiếp theo. Thực hiện khi chuyển sang “Cần làm”. Dấu ✓ là khớp, ! là cần chỉnh, — là chưa có tín hiệu. ↑ hoặc ↓ là nghiêng nhẹ, ↑↑ hoặc ↓↓ là nâng cao hoặc hạ thấp.</p>
+      <p><b>Lái bằng hai tay</b> · Nghiêng nhẹ như xoay vô-lăng để rẽ. Nâng hoặc hạ cả hai tay để đổi độ cao. Nắm một tay để phanh bên đó, nắm cả hai để tăng tốc. Mở tay để nhả. Bạn có thể thử ngay ở màn hình chờ.</p>
+      <p><b>Khe tím</b> · Đưa một tay lên cao, tay kia xuống thấp để dựng cánh. Dịch cả hai tay sang bên để căn khe. Lọt giữa hai trụ sẽ nạp năng lượng và tăng tốc ngắn. Bạn cũng có thể bay vòng ngoài.</p>
+      <p><b>Cua chữ S</b> · Phanh phía trong khi mũi tên vàng còn cách dưới 165 m để thu hồi năng lượng. Nhả phanh khi qua đỉnh cua.</p>
+      <p><b>Camera</b> · Nhấn C để bật hoặc tắt camera. Dùng ↔ để đổi góc và − để ẩn hình trong lúc lái. Nhấn H để hiệu chỉnh hai tay.</p>
+      <p><b>Cảm ứng hoặc chuột</b> · Kéo trong cảnh để lái. Trên màn hình cảm ứng, giữ nút ⚡ để tăng tốc hoặc 90° để dựng cánh.</p>
+      <label class="row">Nhạc nền<input type="checkbox" id="music" checked></label>
+      <label class="row">Giảm rung và nhòe chuyển động<input type="checkbox" id="calm"></label>
+      <button id="gotIt" class="primary">Đã hiểu</button>
+    </section>
+    <section data-page="camera" hidden>
+      <p id="camGuide">Đang chờ quyền truy cập camera…</p>
+      <div id="preview">
+        <video id="cameraFeed" muted playsinline></video>
+        <div id="sampleTargets" hidden>
+          <span id="targetLeft"><b>Trái</b></span><span id="targetRight"><b>Phải</b></span>
+          <div id="alignment"><i></i></div>
+        </div>
+      </div>
+      <p id="alignmentStatus" role="status" hidden></p>
+      <p id="camError" role="alert" hidden></p>
+      <p id="gestureGuide">Nghiêng nhẹ để rẽ, nghiêng mạnh để <b>dựng cánh 90°</b>. Nắm một tay để phanh bên đó, <b>nắm cả hai</b> để tăng tốc.</p>
+      <p class="privacy">Hình ảnh chỉ được xử lý trong thẻ này. Game không ghi hình, tải lên hay dùng micro.</p>
+      <button class="primary" id="sampleBtn" disabled>Lấy mẫu nền</button>
+      <button class="link" id="cancelCam">Chơi không dùng camera</button>
+    </section>
+    <section data-page="finish" hidden>
+      <p id="record"></p>
+      <div class="row">Thời gian<b id="finalTime"></b></div>
+      <div class="row">Kỷ lục trên máy<b id="best"></b></div>
+      <div class="row">Vòng năng lượng<b id="finalGates"></b></div>
+      <div class="row">Lách khe dọc<b id="finalThreads"></b></div>
+      <div class="row">Phanh đúng cua<b id="finalTurns"></b></div>
+      <div class="row">Tốc độ tối đa<b id="peak"></b></div>
+      <div class="row">Va chạm<b id="hits"></b></div>
+      <button class="primary" id="retry">Đua lại <svg><use href="#advance"/></svg></button>
+      <button class="link" id="home">Về màn hình chính</button>
+    </section>
+  </dialog>
+  <script src="src/flight.js"></script>
+  <script src="src/training.js"></script>
+  <script src="src/shaders.js"></script>
+  <script src="src/geometry.js"></script>
+  <script src="src/world.js"></script>
+  <script src="src/render.js"></script>
+  <script src="src/hand.js"></script>
+  <script src="src/audio.js"></script>
+  <script src="src/console.js"></script>
+  <script src="src/guidance.js"></script>
+  <script src="src/coach.js"></script>
+  <script src="src/main.js"></script>
+</body>
+</html>

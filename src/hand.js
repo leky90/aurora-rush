@@ -1,0 +1,291 @@
+'use strict';
+(function(R) {
+  const {abs,max,min,hypot}=Math;
+  const {clamp,follow,smooth}=R;
+  const W=160,H=120,HALF=W/2,HOLD_MS=900;
+  const anchors=[48,112];
+  const dead=(value,threshold)=>abs(value)<=threshold?0:Math.sign(value)*clamp((abs(value)-threshold)/(1-threshold));
+
+  // Each palm owns a disjoint half of the mirrored frame and its own colour
+  // sample. A single blob cannot serve as both palms at the centre line.
+  class Palm {
+    constructor(side){
+      this.offset=side*HALF;
+      this.anchor={x:anchors[side],y:H/2};
+      this.distance=new Uint16Array(HALF*H);
+      this.mask=new Uint8Array(HALF*H);
+      this.prev=this.anchor;
+      this.failures=0;
+    }
+    sampleColor(data,bg,delta){
+      const v=[],u=[],Y=[];
+      const {x:cx,y:cy}=this.anchor;
+      let changed=0;
+      for(let y=cy-5;y<=cy+5;y++)for(let x=cx-5;x<=cx+5;x++){
+        const k=4*(y*W+x),r=data[k],g=data[k+1],b=data[k+2];
+        const lum=(r+g+g+b)*.25;
+        v.push(128*(r-g)/(lum+42));
+        u.push(128*(g-b)/(lum+42));
+        Y.push(lum);
+        if(abs(r-bg[k]-delta)+abs(g-bg[k+1]-delta)+abs(b-bg[k+2]-delta)>34)changed++;
+      }
+      if(changed<.72*v.length)return false;
+      const median=a=>a.sort((x,y)=>x-y)[a.length>>1];
+      this.color=[median(v),median(u),median(Y)];
+      return true;
+    }
+    // Estimate the reach of the extended fingers relative to the palm disk.
+    // The wrist below the palm is excluded. A cropped silhouette is unknown.
+    fingerReach(px,py,r){
+      const x=px-this.offset;
+      if(py<1.52*r||min(x,HALF-1-x)<r*.94||py>H-r)return null;
+      const rays=[];
+      for(let i=-10;i<=10;i++){
+        const dx=Math.sin(i*.095),dy=-Math.cos(i*.095);
+        let reach=0,gap=0;
+        for(let j=0;j<=2.7*r;j++){
+          const u=Math.round(x+dx*j),v=Math.round(py+dy*j);
+          if(u<0||u>=HALF||v<0)break;
+          if(this.mask[v*HALF+u]){reach=j;gap=0;}
+          else if(++gap>1)break;
+        }
+        rays.push(reach/r);
+      }
+      rays.sort((a,b)=>b-a);
+      return (rays[1]+rays[2]+rays[3]+rays[4])/4;
+    }
+    find(data,bg,delta,calibrating){
+      if(calibrating&&!this.sampleColor(data,bg,delta))return null;
+      const mask=this.mask,D=this.distance;
+      const [v,u,l]=this.color;
+      for(let y=0;y<H;y++)for(let x=0;x<HALF;x++){
+        const k=4*(y*W+this.offset+x),r=data[k],g=data[k+1],b=data[k+2],lum=(r+2*g+b)*.25;
+        const dv=128*(r-g)/(lum+42)-v,du=128*(g-b)/(lum+42)-u;
+        const change=abs(r-bg[k]-delta)+abs(g-bg[k+1]-delta)+abs(b-bg[k+2]-delta);
+        mask[y*HALF+x]=change>31 && dv*dv+.8*du*du<633 && lum>l*.30 && lum<l*1.8+31?1:0;
+      }
+      // Two chamfer passes estimate the largest inscribed disk after a 3x3
+      // majority filter. Weight its centre towards the previous observation.
+      D.fill(0);
+      const w=HALF;
+      for(let y=1;y<H-1;y++)for(let i=y*w+1;i<(y+1)*w-1;i++){
+        const count=mask[i]+mask[i-1]+mask[i+1]+mask[i-w]+mask[i+w]+mask[i-w-1]+mask[i-w+1]+mask[i+w-1]+mask[i+w+1];
+        if(count>=5)D[i]=min(D[i-1]+3,D[i-w]+3,D[i-w-1]+4,D[i-w+1]+4);
+      }
+      let score=0,best=0;
+      const last=calibrating?this.anchor:this.prev;
+      for(let y=H-2;y>0;y--)for(let x=w-2;x>0;x--){
+        const i=y*w+x;
+        if(!D[i])continue;
+        D[i]=min(D[i],D[i+1]+3,D[i+w]+3,D[i+w-1]+4,D[i+w+1]+4);
+        if(D[i]<12)continue;
+        const px=this.offset+x,dist=hypot(px-last.x,y-last.y);
+        if(calibrating&&dist>10)continue;
+        const s=D[i]/3-dist*(calibrating?.34:this.failures<6?.093:.02)-max(0,y-95)*.14;
+        if(s>score){score=s;best=i;}
+      }
+      const r=D[best]/3,x=this.offset+best%w;
+      if(!best||abs(x-HALF)<14||r<(calibrating?5:max(4,this.home.r*.52))||r>(calibrating?24:this.home.r*2.05)){
+        this.failures++;
+        return null;
+      }
+      const y=Math.floor(best/w);
+      this.prev={x,y,r,reach:this.fingerReach(x,y,r)};
+      this.failures=0;
+      return this.prev;
+    }
+  }
+
+  class HandPair {
+    constructor(){this.reset();}
+    reset(){
+      this.palms=[new Palm(0),new Palm(1)];
+      this.bg=null;
+      this.active=false;
+      this.points=[null,null];
+      this.offsets=[{x:0,y:0},{x:0,y:0}];
+      this.aim={x:0,y:0};
+      this.lastTick=-Infinity;
+      this.seen=-Infinity;
+      this.closed=[false,false];
+      this.candidate=[null,null];
+      this.release();
+      this.openRequired=false;
+      this.progress=0;
+      this.stable=null;
+    }
+    release(){
+      this.thrust=false;this.brake=0;this.roll=0;this.spread=0;this.launch=false;
+      this.commandSince=null;this.pendingSide=0;
+      this.aim.x=this.aim.y=0;
+    }
+    gesture(index){
+      if(!this.active)return this.stream?'Chưa chỉnh':'Tắt';
+      const point=this.points[index];
+      if(!point)return 'Mất dấu';
+      if(point.reach===null)return 'Chưa rõ';
+      return this.closed[index]?'Nắm':'Xòe';
+    }
+    grips(now){
+      for(let i=0;i<2;i++){
+        const reach=this.points[i]?.reach??null;
+        const reference=this.palms[i].home.reach;
+        const threshold=clamp(reference*.70,1.23,1.42);
+        if(reach===null){this.closed[i]=false;this.candidate[i]=null;continue;}
+        const compact=reach<threshold+(this.closed[i]?.14:0);
+        if(compact===this.closed[i])this.candidate[i]=null;
+        else {
+          this.candidate[i]??=now;
+          if(now-this.candidate[i]>=(compact?76:43)){
+            this.closed[i]=compact;this.candidate[i]=null;
+          }
+        }
+      }
+      const [l,r]=this.closed;
+      const valid=this.tracking&&this.points.every(p=>p.reach!==null);
+      this.thrust=valid&&l&&r;
+      // Wait briefly for the second fist. Closing both should not yaw first.
+      const single=valid&&l!==r?(l?-1:1):0;
+      if(single!==this.pendingSide){this.commandSince=now;this.pendingSide=single;}
+      this.brake=single&&now-this.commandSince>=76?single:0;
+    }
+    background(frame){
+      this.reset();
+      this.bg=frame.slice();
+    }
+    get tracking(){return this.active&&!!this.points[0]&&!!this.points[1];}
+    align(now,gap){
+      this.openRequired=this.points.some(p=>p&&(p.reach===null||p.reach<1.43));
+      if(!this.points.every(Boolean)||this.openRequired){
+        this.stable=null;this.progress=0;return;
+      }
+      const moved=this.stable&&this.points.some((p,i)=>{
+        const a=this.stable.points[i];
+        return hypot(a.x-p.x,a.y-p.y)>5;
+      });
+      if(!this.stable||moved||gap>240)this.stable={since:now,points:this.points,frames:0};
+      this.stable.frames++;
+      this.progress=min(1,(now-this.stable.since)/HOLD_MS,this.stable.frames/6);
+      if(this.progress<1)return;
+      this.palms.forEach((p,i)=>p.home=this.points[i]);
+      this.homeSpan=this.points[1].x-this.points[0].x;
+      this.active=true;this.seen=now;
+    }
+    separated(){
+      const [a,b]=this.points;
+      if(!a||!b)return true;
+      // If foreground is continuous between the centres, the image may be
+      // one large object straddling both halves. Wait for a visible gap.
+      let gap=0;
+      for(let x=a.x;x<=b.x;x++){
+        const y=Math.round(a.y+(b.y-a.y)*(x-a.x)/(b.x-a.x));
+        const side=x<HALF?0:1;
+        gap=this.palms[side].mask[y*HALF+x%HALF]?0:gap+1;
+        if(gap>=3)return true;
+      }
+      return false;
+    }
+    process(frame,now){
+      if(!this.bg)return;
+      const gap=now-this.lastTick,dt=min(.12,gap/1000);
+      this.lastTick=now;
+      if(frame){
+        let delta=0;
+        for(let y=0;y<H;y+=5)for(const x of [2,W-3]){
+          const k=4*(y*W+x);
+          delta+=frame[k+1]-this.bg[k+1];
+        }
+        delta=clamp(delta/48,-24,24);
+        this.points=this.palms.map(p=>p.find(frame,this.bg,delta,!this.active));
+        if(!this.separated())this.points=[null,null];
+      }else this.points=[null,null];
+      if(!this.active){this.align(now,gap);return;}
+      for(let i=0;i<2;i++){
+        const p=this.points[i],home=this.palms[i].home,d=this.offsets[i];
+        if(!p)continue;
+        d.x=follow(d.x,p.x-home.x,20,dt);
+        d.y=follow(d.y,p.y-home.y,20,dt);
+      }
+      this.grips(now);
+      if(!this.tracking){
+        this.release();
+        return;
+      }
+      this.seen=now;
+      const [left,right]=this.offsets;
+      // Moderate tilt steers as before. With a steep bank, use the lateral
+      // midpoint alone to place the ship precisely inside a narrow slot.
+      const diff=right.y-left.y;
+      const knife=Math.abs(diff)>(Math.abs(this.roll)===1?27:35);
+      const tilt=dead(diff/26,.12);
+      const slide=dead((left.x+right.x)/34,.11);
+      this.roll=knife?Math.sign(diff):tilt*.66;
+      this.aim.x=clamp(slide+(knife?0:tilt*(1-smooth(21,35,abs(diff)))),-1,1);
+      this.aim.y=dead(-(right.y+left.y)/46,.10);
+      this.spread=(right.x-left.x)/this.homeSpan;
+      this.launch=this.points.every(p=>p.reach!==null)&&!this.closed.some(Boolean)&&this.spread>(this.launch?.21:.30);
+    }
+  }
+
+  class HandController extends HandPair {
+    constructor(video,onLoss,source=()=>navigator.mediaDevices){
+      super();
+      this.source=source;
+      this.video=video;
+      this.onLoss=onLoss;
+      this.canvas=document.createElement('canvas');
+      this.canvas.width=W;this.canvas.height=H;
+      this.ctx=this.canvas.getContext('2d',{willReadFrequently:true});
+      this.ctx.setTransform(-1,0,0,1,W,0);
+      this.stream=null;
+      this.session=0;
+    }
+    async open(){
+      this.stop();
+      const key=this.session;
+      const provider=this.source();
+      if(!window.isSecureContext||!provider?.getUserMedia)throw Error('Camera cần HTTPS hoặc localhost và trình duyệt có hỗ trợ camera.');
+      const stream=await provider.getUserMedia({
+        video:{facingMode:'user',width:{ideal:640},height:{ideal:480},frameRate:{ideal:30}},audio:false
+      });
+      if(key!==this.session){stream.getTracks().forEach(t=>t.stop());return false;}
+      this.stream=stream;
+      stream.getVideoTracks()[0].onended=()=>{
+        if(key===this.session){this.stop();this.onLoss('Camera đã ngắt. Bạn có thể tiếp tục bằng phím.');}
+      };
+      this.video.srcObject=stream;
+      try{await this.video.play();}
+      catch(error){
+        if(this.session!==key)return false;
+        stream.getTracks().forEach(track=>track.stop());
+        this.stream=null;this.video.srcObject=null;throw error;
+      }
+      return key===this.session;
+    }
+    sample(){
+      const v=this.video;
+      if(v.readyState<2||!v.videoWidth)return null;
+      const w=min(v.videoWidth,v.videoHeight*W/H),h=w*H/W;
+      this.ctx.drawImage(v,(v.videoWidth-w)*.5,(v.videoHeight-h)*.5,w,h,0,0,W,H);
+      return this.ctx.getImageData(0,0,W,H).data;
+    }
+    takeBackground(){
+      const frame=this.sample();
+      if(!frame)return false;
+      this.background(frame);return true;
+    }
+    update(now){
+      if(!this.bg||now-this.lastTick<32)return;
+      this.process(this.sample(),now);
+    }
+    stop(){
+      this.session++;
+      this.reset();
+      if(this.stream)for(const track of this.stream.getTracks()){track.onended=null;track.stop();}
+      this.stream=null;
+      this.video.srcObject=null;
+      this.ctx.clearRect(0,0,W,H);
+    }
+  }
+  Object.assign(R,{HandPair,HandController});
+})(Rush);
