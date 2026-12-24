@@ -186,6 +186,7 @@
     setText('sampleBtn','Thử lại');$('sampleBtn').disabled=false;camStep=-1;
   }
   const dock=$('camDock'),cornerVideo=$('cornerVideo');
+  let previewStream=null,lastMarkers=null;
   function hidePicture(hidden){
     $('camView').hidden=hidden;
     $('camShow').hidden=!hidden;
@@ -215,11 +216,15 @@
     }
     if(page==='training')setText('trainHandsText',hand.active?'Tắt camera':'Lái bằng hai tay');
     dock.hidden=!on||panel.open;
-    if(cornerVideo.srcObject!==stream){
-      cornerVideo.srcObject=stream;
+    if(previewStream!==stream){
+      previewStream=stream;lastMarkers=null;
       if(stream)hidePicture(false);
     }
-    if(dock.hidden||$('camView').hidden)return;
+    // Calibration and a hidden preview need only the original camera feed.
+    const visible=dock.hidden||$('camView').hidden?null:stream;
+    if(cornerVideo.srcObject!==visible)cornerVideo.srcObject=visible;
+    if(!visible||lastMarkers===hand.points)return;
+    lastMarkers=hand.points;
     const [left,right]=hand.points;
     setText('pairCount',hand.delayedAt!==null?'Chờ hình':hand.active?Number(!!left)+Number(!!right)+'/2':'Chỉ xem · H để lái');
     $('pairCount').classList.toggle('warn',hand.active&&!hand.tracking);
@@ -664,9 +669,12 @@
     }
     if(!wasFrozen||renderer?.flight){
       renderer?.stopFlight?.();
-      // Keep the last acknowledged state and discard in-flight snapshots.
-      simulation.reset(race);
-      previousDrawNeeded=true;
+      // Countdown already shows the launch pose. While waiting there is
+      // no flight snapshot to reconcile and no reason to redraw it.
+      if(mode==='race'){
+        simulation.reset(race);
+        previousDrawNeeded=true;
+      }
       freshInstruments=true;
     }
     if(state==='resume'){releaseHold();return true;}
@@ -754,14 +762,25 @@
         if(!independent){
           renderer.stopFlight?.();
           if(!race.done)simulation.advance(dt,input);
-          stats.push(raw);
         }
         if(race.done)finish();
       }
       synth.update(race,panel.open?'pause':mode);
-      if(mode==='race'&&!renderer.completedStats)renderer.budget.sample(raw,renderer.timer.ms.total);
     }
-    if(ready&&!renderer.flight&&(previousDrawNeeded||(!panel.open&&!frozen&&!hold.frozen&&(mode!=='home'||now-lastRender>31)))){
+    const drawGap=now-lastRender;
+    // During a hands countdown the ship, AI and course are stationary.
+    // Keep the last WebGL image. The digits, hand controls, camera and
+    // watchdog stay live. A resize or POV switch still forces a new draw.
+    const launchPose=mode==='count'&&requiresHands;
+    const drawDue=mode==='home'?drawGap>31:
+      !launchPose&&(!requiresHands||renderer.budget.drawDue(performance.now()-hand.sampleTime,drawGap));
+    if(ready&&!renderer.flight&&(previousDrawNeeded||(!panel.open&&!frozen&&!hold.frozen&&drawDue))){
+      // A phase change resets previous. Exclude the stationary countdown
+      // from the first interval reported by the main-thread fallback.
+      if(previous&&raw>0&&!previousDrawNeeded&&mode==='race'&&!frozen&&!panel.open&&!renderer.completedStats){
+        stats.push(drawGap*.001);
+        renderer.budget.sample(drawGap*.001,renderer.timer.ms.total);
+      }
       lastRender=now;
       renderer.render(mode==='home'?previewShip:mode==='race'?simulation.view:race,clock,mode==='home',calm,cockpit);
       previousDrawNeeded=false;
@@ -777,7 +796,7 @@
     }
     // Do not redraw identical instruments at the screen refresh rate during
     // a pause. The sensor, hand-loss interlock and physics remain independent.
-    const interval=panel.open?80:lean?30:15;
+    const interval=panel.open?80:lean||launchPose||frozen?30:15;
     if(now-lastHUD>=interval&&(!renderer.flight||freshInstruments||hand.stream)){
       updateHUD(now);lastHUD=now;freshInstruments=false;
     }

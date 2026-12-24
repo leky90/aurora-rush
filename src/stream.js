@@ -119,6 +119,12 @@
       this.elapsed=this.frames=this.slow=0;
     }
     get level(){return levels[this.index];}
+    // Let a delayed detector catch up after about two missed 30 Hz images.
+    // Skip only extra draws on high-refresh displays (120 Hz becomes 60).
+    // The camera deadline and simulation advance on every tick.
+    drawDue(sampleAge,elapsedMs){
+      return this.mode!=='auto'||sampleAge<75||elapsedMs>=9;
+    }
   }
   Object.assign(R,{TerrainCache,FrameBudget});
 })(Rush);

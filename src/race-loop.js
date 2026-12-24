@@ -94,6 +94,14 @@
       }
       const raw=this.previous===null?0:Math.max(0,(now-this.previous)*.001);
       this.previous=now;
+      this.clock+=Math.min(.05,raw);
+      const feedback=race.review?.entries.length;
+      simulation.advance(raw,this.input);
+      // Sensor deadlines and physics run independently of presentation.
+      // Always publish a finish, contact or training verdict immediately.
+      const changed=race.done||this.events.length||feedback!==race.review?.entries.length;
+      if(!changed&&this.tracked&&this.lastRendered!==null&&
+          !renderer.budget.drawDue(wallNow-this.sample,now-this.lastRendered))return true;
       // Keep real presentation gaps in diagnostics even when simulation
       // time has been frozen by the input watchdog or terrain preparation.
       if(this.lastRendered!==null&&now>this.lastRendered){
@@ -102,13 +110,10 @@
         renderer.budget.sample(interval,renderer.timer.ms.total);
       }
       this.lastRendered=now;
-      this.clock+=Math.min(.05,raw);
-      const feedback=race.review?.entries.length;
-      simulation.advance(raw,this.input);
       renderer.render(simulation.view,this.clock,false,this.calm,this.pov);
       // Rendering never waits for the UI. Limit HUD traffic separately,
       // but flush audio cues and finish events on the tick that caused them.
-      if(race.done||this.events.length||feedback!==race.review?.entries.length||now-this.lastReply>=30){
+      if(changed||now-this.lastReply>=30){
         this.lastReply=now;
         this.send({flight:this.id,state:raceState(race),clock:this.clock,events:this.events,
           intervals:this.intervals,level:renderer.budget.index,gpu:renderer.timer.ms.total});

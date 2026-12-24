@@ -374,15 +374,14 @@
         while(this.reader===reader){
           const {done,value}=await reader.read();
           if(done)break;
-          if(this.reader!==reader||!this.live()){value.close();continue;}
+          if(this.reader!==reader||!this.connected()||this.starting!==null){value.close();continue;}
           const tick=performance.now();
           this.frameAt=tick;
-          if(this.pending||this.starting!==null){value.close();continue;}
-          this.submitted=this.acquired=tick;this.stalled=false;
-          this.pending={at:tick,tick};
-          const home=this.active?this.palms.map(p=>p.home):null;
-          try{this.worker.postMessage({frame:value,home},[value]);}
-          catch(e){value.close();this.pending=null;throw e;}
+          // Only one image is being classified. Retain at most the newest
+          // unclassified frame and close its predecessor immediately.
+          this.discardNext();
+          this.nextFrame={frame:value,tick};
+          this.dispatchNext();
         }
       }catch{ /* Switch back to decoded video if the stream cannot be read. */ }
       finally{
@@ -393,7 +392,31 @@
         }
       }
     }
+    discardNext(){
+      this.nextFrame?.frame.close();
+      this.nextFrame=null;
+    }
+    dispatchNext(){
+      if(!this.nextFrame||this.pending)return;
+      const {frame,tick}=this.nextFrame;
+      this.nextFrame=null;
+      if(!this.reader||!this.worker||!this.connected()||performance.now()-tick>R.HAND_TTL){
+        frame.close();return;
+      }
+      // Keep the acquisition time, even when the page or worker was busy.
+      this.submitted=this.acquired=tick;this.stalled=false;
+      this.pending={at:tick,tick};
+      const home=this.active?this.palms.map(p=>p.home):null;
+      try{this.worker.postMessage({frame,home},[frame]);}
+      catch{
+        frame.close();this.pending=null;
+        this.endReader();this.nativeFrames=false;
+        if(this.active)this.invalidate(performance.now());
+        if(this.bg)this.watchVideo();
+      }
+    }
     endReader(){
+      this.discardNext();
       if(!this.reader)return;
       const reader=this.reader;
       this.reader=null;
@@ -482,6 +505,7 @@
             if(data.colors)for(let i=0;i<2;i++)this.palms[i].color=data.colors[i];
             for(let i=0;i<2;i++)if(data.points[i])this.palms[i].prev=data.points[i];
             this.accept(data.points,at);
+            if(this.worker===worker)this.dispatchNext();
           };
           worker.onmessageerror=worker.onerror=()=>{
             if(this.worker===worker){this.endWorker();this.invalidate(performance.now());}
@@ -497,6 +521,7 @@
     }
     live(){return this.connected()&&this.video.readyState>=2;}
     invalidate(now,stalled=true){
+      if(stalled)this.discardNext();
       this.stalled=stalled;
       this.accept([null,null],now);
     }
@@ -509,8 +534,6 @@
         if(tick-this.starting<3500)return;
         this.endWorker();
       }
-      const stamp=v.getVideoPlaybackQuality?.().totalVideoFrames||v.currentTime;
-      if(!this.reader&&stamp!==this.frameStamp){this.frameStamp=stamp;this.frameAt=tick;}
       const pendingAge=this.pending?tick-this.pending.tick:0;
       if(!this.connected()){
         if(!this.stalled)this.invalidate(now);
@@ -519,8 +542,13 @@
       if(this.usable&&tick-this.sampleTime>R.HAND_TTL)this.delay();
       // Don't discard a delayed negative verdict while a live race waits.
       if(pendingAge>SIGNAL_TIMEOUT)this.endWorker();
-      if(!this.bg||v.readyState<2||tick-this.frameAt>R.HAND_TTL)return;
-      if(this.reader||this.pending||stamp===this.lastSent)return;
+      // A native track supplies its own frame clock. Querying playback
+      // quality on every display tick also synchronizes with the decoder.
+      if(!this.bg||this.reader||this.pending||v.readyState<2)return;
+      const stamp=v.getVideoPlaybackQuality?.().totalVideoFrames||v.currentTime;
+      if(stamp===this.lastSent)return;
+      if(stamp!==this.frameStamp){this.frameStamp=stamp;this.frameAt=tick;}
+      if(tick-this.frameAt>R.HAND_TTL)return;
       // A 30 Hz track can cross the former 30 ms throttle by one display
       // tick. Never discard a newly decoded frame solely for arriving early.
       if(!decoded&&now-this.submitted<30)return;
