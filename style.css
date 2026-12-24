@@ -651,3 +651,61 @@ body:not([data-mode="home"]) #practice{display:none}
 .economy .icon{backdrop-filter:none;background-color:#041f32da}
 .economy .grip canvas{filter:none}
 .economy #announcer,.economy #pointer{filter:none}
+
+/* Two independent instruments. Leave a clear gap above the moving turbines. */
+.motor{display:grid;grid-template-columns:1.15fr 1fr;gap:10px;margin-top:6px;font-size:.84em;line-height:1.1;font-weight:600;color:#c3dee9;font-variant-numeric:tabular-nums}
+.motor div{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:4px;white-space:nowrap}
+.motor b{text-align:right;color:var(--ice)}
+.motor i{grid-column:1 / -1;display:block;height:4px;background:#93bfd338;transform:skew(-18deg)}
+.motor u{display:block;height:100%;background:var(--ice);transform-origin:left}
+.motor div:first-child u{transform:scaleX(.68)}
+.motor div:last-child u{transform:scaleX(0)}
+.grip.cut .motor div:first-child b,.grip.warm .motor div:last-child b{color:#ffb055}
+.grip.cut .motor div:first-child u,.grip.warm .motor div:last-child u{background:#ff953a}
+.grip.hot .motor div:last-child b,.cooling #maneuver{color:#ff886c}
+.grip.hot .motor div:last-child u{background:#ff623e}
+.holding .motor b{color:#c3dee9}
+.grip .readout{min-width:184px}
+.cockpit .grip{
+  top:30%;width:clamp(179px,min(19vw,25vh),290px);
+}
+.cockpit .grip canvas{width:min(100%,20vh);filter:drop-shadow(0 2px 5px #0415269c)}
+.cockpit .grip .readout{width:100%;font-size:clamp(13px,1vw,18px);padding:7px 10px}
+.cockpit .grip .sideTitle{letter-spacing:.01em}
+.cockpit #camView{width:clamp(110px,11vw,190px)}
+.cockpit #game:has(#camDock:not(.right,[hidden]) #camView:not([hidden])) #compareLeft,
+.cockpit #game:has(#camDock.right:not([hidden]) #camView:not([hidden])) #compareRight{top:36%}
+@media(min-width:1000px) and (min-height:621px){
+  .cockpit #game:has(#camDock:not(.right,[hidden]) #camView:not([hidden])) #compareLeft canvas,
+  .cockpit #game:has(#camDock.right:not([hidden]) #camView:not([hidden])) #compareRight canvas{width:15vh}
+}
+@media(max-width:980px),(max-height:620px){
+  .grip .readout,.cockpit .grip .readout{min-width:149px;font-size:12px;padding:5px 7px}
+  .motor{font-size:10px;gap:6px;margin-top:4px}
+  .motor i{height:3px}
+  .motor div{gap:2px}
+  .cockpit .grip{width:clamp(150px,20vw,185px);top:31%}
+  .cockpit .grip canvas{width:min(100%,18vh)}
+}
+@media(max-width:620px),(max-height:445px){
+  .cockpit .grip{width:28vw;top:33%}
+  .grip .readout,.cockpit .grip .readout{min-width:0;padding:4px;font-size:11px}
+  .motor{font-size:10px;margin-top:4px;gap:4px}
+  .motor div{display:block;text-align:center}
+  .motor span{display:none}
+  .motor b::before{content:'Lực ';color:#b9d6ea;font-weight:500}
+  .motor div+div b::before{content:'Nhiệt '}
+  .motor i{margin-top:3px}
+  .cockpit .grip canvas{width:min(100%,16vh)}
+}
+@media(max-height:445px){
+  .cockpit .grip{width:19vw}
+  .cockpit.training .grip{width:21vw}
+  .cockpit #camView{width:88px}
+}
+@media(max-width:690px) and (orientation:portrait){
+  .cockpit.training .grip{top:38%;width:30vw}
+  .cockpit.training .grip canvas{width:min(23vw,11vh)}
+  body.cockpit.training #game:has(#camDock:not([hidden]) #camView:not([hidden])) #pilots .grip{top:48%}
+  body.cockpit.training #game:has(#camDock:not([hidden]) #camView:not([hidden])) #cue{top:calc(var(--top) + 220px)}
+}

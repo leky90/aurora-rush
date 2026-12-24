@@ -3,7 +3,7 @@
   const source=new URL(document.currentScript.src);
   const url=new URL('render-worker.js'+source.search,source);
   const key=c=>!c?null:c.kind?c.kind+'/'+c.index:'race';
-  const fields=['x','y','z','vx','vy','bank','damage','pulse','speed','boost','surge','brake','edge'];
+  const fields=['x','y','z','vx','vy','bank','damage','pulse','speed','boost','surge','brake','edge','cooling',...R.motorFields];
   function copyShip(r,pose){
     for(const f of fields)pose[f]=r[f];
     pose.rivals.length=r.rivals.length;
@@ -99,12 +99,12 @@
       if(this.flight&&now-this.heard>4000){
         this.fail();return false;
       }
-      const {dx,dy,aim,brake,thrust,roll}=input;
+      const {dx,dy,aim,brake,thrust,roll,liftL,liftR}=input;
       const held=this.flight,prior=held?.input;
       if(held&&!this.size&&sample===held.sample&&race.pace===held.pace&&now-held.sent<48&&calm===held.calm&&pov===held.pov&&
           prior.dx===dx&&prior.dy===dy&&prior.aim?.x===aim?.x&&prior.aim?.y===aim?.y&&
-          prior.brake===brake&&prior.thrust===thrust&&prior.roll===roll)return true;
-      const command={dx,dy,aim:aim?{x:aim.x,y:aim.y}:null,brake,thrust,roll};
+          prior.liftL===liftL&&prior.liftR===liftR&&prior.brake===brake&&prior.thrust===thrust&&prior.roll===roll)return true;
+      const command={dx,dy,aim:aim?{x:aim.x,y:aim.y}:null,brake,thrust,roll,liftL,liftR};
       if(tracked&&race.training&&input.pose)command.pose=input.pose.slice(0,2);
       const packet={action:held?'control':'start',input:command,sample,pace:race.pace,
         stamp:performance.timeOrigin+now,calm,pov,size:this.size};

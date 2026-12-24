@@ -71,6 +71,7 @@
       this.nearOrigin=[0,0,0];this.nearAt=-Infinity;
       this.shadowAt=-Infinity;this.shadowOrigin=[0,0,0];
       this.fleet=[-1,0,1,2].map(id=>this.upload(buildShip(id)));
+      this.motorMesh=this.upload(R.buildMotor());
       this.vectors=vectorPool();
       const seeds=new Float32Array(188*4);
       for(let i=0;i<136*4;i++)seeds[i]=rng();
@@ -422,6 +423,12 @@
         gl.uniformMatrix3fv(locations.model,false,model);
         this.draw(this.fleet[id+1]);
       }
+      if(!this.pov||mirror>0)for(const {origin,model,motor} of this.motors){
+        gl.uniform3fv(locations.origin,origin);
+        gl.uniformMatrix3fv(locations.model,false,model);
+        gl.uniform3fv(locations.motor,motor);
+        this.draw(this.motorMesh);
+      }
       if(mirror>0)this.quad('water',{reflectionMap:this.reflect.tex,
         reflectionRegion:this.reflect.region,viewport:[this.main.vw,this.main.vh]});
       if(!this.deep){
@@ -465,13 +472,13 @@
       const motion=calm?.15:1;
       const aspect=this.canvas.width/this.canvas.height;
       const yaw=atan(slope(z)), pan=(demo?sin(time*.23)*.012:0)*motion;
-      const distance=21.2+min(18,max(0,1.24/aspect-1)*9.6)+turbo*1.6;
+      const distance=18.4+min(18,max(0,1.24/aspect-1)*9.6)+turbo*1.6;
       // Bring the dorsal side into view in a knife-edge pass. Keep the ship
       // near the centre and bank the horizon by only a fraction of the roll.
       const edgeView=sin(bank)**3;
       const offset=-4.15*edgeView*(.7+.3*motion);
       let heading=(demo?yaw:atan(slope(z+24)))+.0011*vx-.0014*x+pan-atan(offset/distance)*.81;
-      let pitch=-.14+.091*clamp((1.05-aspect)*1.6)-.031*clamp((y-9)/9,-1,1)+vy*.0024+(demo?.004*cos(time*.75):0);
+      let pitch=-.166+.091*clamp((1.05-aspect)*1.6)-.031*clamp((y-9)/9,-1,1)+vy*.0024+(demo?.004*cos(time*.75):0);
       let roll=(.159*edgeView-.06*sin(2*bank))*motion+sin(time*43)*damage*.027*motion;
       const shake=(.019*speed+.043*turbo+damage*.46)*motion;
       const bob=(sin(3.35*time)*.097+sin(time*1.26)*.119)*motion;
@@ -501,7 +508,12 @@
       const vf=1/tan(fov*PI/360);
       this.vars={jitter,antialias:this.main===this.frame?1:0,aspect:[vf/aspect,vf],time,eye,right,up,ahead,ship,speed,turbo,
         pulse,damage,tunnel:underground(z),grove:forest(z),noiseMap:this.noise,center:[.5,.5+pitch*vf*.5]};
-      this.craft=pov?[]:[{origin:ship,model:transform(yaw+vx*.0023+race.brake*.041,vy*.006+.018+sin(time*3)*.009,bank+sin(time*1.89)*.015*cos(bank)),id:-1}];
+      this.pov=pov;
+      const basis=pov?axes:transform(yaw+vx*.0023+race.brake*.041,vy*.006+.018+sin(time*3)*.009,bank+sin(time*1.89)*.015*cos(bank));
+      this.craft=pov?[]:[{origin:ship,model:basis,id:-1}];
+      this.motors=[-1,1].map(side=>R.motorMount(race,side,time,calm,pov?eye:ship,basis,pov?this.vars.aspect:null));
+      this.vars.portDrive=this.motors[0].origin;
+      this.vars.starboardDrive=this.motors[1].origin;
       for(const r of race.rivals) {
         if(r.z<z+(pov?3:-8)||r.z>z+460||abs(r.z-z)<10&&abs(r.x-x)<9&&abs(r.y-y)<3)continue;
         this.craft.push({origin:[center(r.z)+r.x,r.y+sin(time*1.94+r.id)*.24,r.z],model:transform(atan(slope(r.z)),0,r.bank,.78),id:r.id});
@@ -567,39 +579,63 @@
         const line=mul(norm(cross(plus(a,mul(b,-1)),plus(a,mul(eye,-1)))),w);
         ribbon(a,b,line,mul(line,.14),color,[0,0,0]);
       }
+      function plume(p,tail,width,jet,hot,intensity){
+        const axis=plus(tail,mul(p,-1));
+        const across=norm(cross(axis,plus(eye,mul(p,-1))));
+        const nozzle=mul(across,width),end=mul(across,width*.23);
+        glow(p,width*2.26,width*2.26,mul(jet,.68*intensity));
+        glow(p,width*.96,width*.96,mul(hot,intensity));
+        glow(p,width*4.6,.11,mul(jet,.46*intensity));
+        ribbon(p,tail,nozzle,end,mul(hot,intensity*1.14),mul(jet,.2));
+        ribbon(p,tail,mul(nozzle,1.63),mul(end,2.7),mul(jet,.82*intensity),vec(0,0,0));
+        ribbon(p,tail,mul(nozzle,2.21),mul(end,4.8),mul(jet,.27*intensity),vec(0,0,0));
+      }
       for(const {origin,model,id} of this.craft){
-        const point=p=>plus(origin,turn(model,p)),isPlayer=id<0;
-        const base=isPlayer?[.025,.476,1.]:[1,.26,.012],core=isPlayer?[.72,.98,1.]:[1,.82,.36];
+        if(id<0)continue;
+        const point=(x,y,z)=>plus(origin,turn(model,vec(x,y,z)));
         for(const [x,y,z] of engines){
-          const p=point([x,y,z-.27]);
-          const braking=isPlayer&&race.brake!==0&&Math.sign(x)===race.brake;
-          const jet=braking?[1,.21,.018]:base;
-          const heat=braking?[1,.53,.07]:core;
-          const stacked=isPlayer?smooth(.87,1.52,abs(race.bank)):0;
-          const f=(x?.78:.91)*(.955+.045*sin(t*57+x*17))*(1-stacked*.32);
-          const length=braking?2.65:isPlayer?(5.6+9*speed+turbo*5)*(1-stacked*.17):7.9;
-          const lead=point([x,y,z-1.35]);
-          const tail=point([x*1.035,y+.06,z-length]);
-          // A camera-facing plume keeps a finite width at a 90 degree roll.
-          const axis=plus(tail,mul(p,-1));
-          const across=norm(cross(axis,plus(eye,mul(p,-1))));
-          glow(p,f*2.38,f*2.19,mul(jet,.94));
-          glow(p,f*.92,f*.92,heat);
-          glow(p,4.44,.119,mul(jet,.54-stacked*.24));
-          ribbon(p,lead,mul(across,.72*f),mul(across,1.01*f),heat,heat);
-          ribbon(lead,tail,mul(across,1.02*f),mul(across,.25*f),mul(heat,1.09),mul(jet,.17));
-          ribbon(p,tail,mul(across,1.71*f),mul(across,1.02*f),mul(jet,.87),[0,0,0]);
-          ribbon(p,tail,mul(across,2.19*f),mul(across,1.69*f),mul(jet,.275),[0,0,0]);
+          plume(point(x,y,z-.27),point(x,y,z-7.9),x?.74:.91,vec(1,.26,.012),vec(1,.82,.36),1);
         }
-        if(isPlayer)for(const s of [-1,1]){
-          const p=point([s*5.54,.27,-3.76]);
-          const braking=race.brake===s;
-          const color=braking?[1,.21,.01]:race.edge?[.78,.38,1]:[.07,.84,1];
-          glow(p,braking?1.72:.92,braking?1.42:.71,color);
-          streak(p,point([s*5.66,.27,-10-4*turbo]),braking?.24:.103,color);
-          if(braking)for(let j=0;j<5;j++){
-            const k=(t*6+j*.21)%1;
-            streak(point([s*(5.61+k),.4,-3.9-k*3]),point([s*(6.1+k),.6,-6-k*4]),.063,[1,.41,.03]);
+      }
+      const visor=this.pov,ax=this.vars.aspect;
+      for(const {side,model,origin,power,brake,boost,motor} of this.motors){
+        const point=(x,y,z)=>plus(origin,turn(model,vec(x,y,z)));
+        const warm=max(brake,smooth(.70,1,motor[1]));
+        const tint=vec(.019+.981*warm+.21*boost,.68-.46*warm,1-.964*warm);
+        const hot=vec(.64+warm*.36,1-.49*warm,1-.84*warm);
+        const intensity=(.72+.39*power)*(.97+.03*sin(t*47+side*2));
+        if(visor){
+          glow(point(0,0,-.65),1.29,1.29,mul(tint,.225*intensity));
+          glow(point(0,0,-.66),1.76,.032,mul(hot,.48*intensity));
+        }else{
+          const tip=point(0,0,-.68),len=3.3+power*(6.2+speed*10)+4*boost;
+          plume(tip,point(.26,0,-len),.89+.2*power,tint,hot,intensity);
+          const aft=(u,v,w)=>plus(ship,turn(this.craft[0].model,vec(side*u,v,w)));
+          glow(aft(5.37,.42,-3.98),1.02,.58,tint);
+          streak(aft(5.37,.42,-3.98),aft(5.47,.44,-10-6*boost),.14,tint);
+        }
+        // Two curved magnetic returns terminate at separate hull sockets.
+        // Keep them in the same instanced batch as gates, flares and exhaust.
+        const start=point(-1.27,-.16,-.42);
+        const end=visor?plus(eye,plus(mul(ahead,1.66),plus(mul(right,side*.81/ax[0]),mul(up,-1.26/ax[1])))):
+          plus(ship,turn(this.craft[0].model,vec(side*2.37,.42,.78)));
+        const delta=plus(end,mul(start,-1)),width=norm(cross(delta,plus(start,mul(eye,-1))));
+        glow(start,.43,.4,tint);
+        let prev=start,prevWidth=mul(width,.049),prevColor=hot;
+        for(let i=1;i<=12;i++){
+          const f=i/12,sag=sin(f*PI),phase=t*9-f*7+side;
+          const p=plus(start,plus(mul(delta,f),turn(model,vec(-.26*sag,sag*(.083*sin(phase)-.38),0))));
+          const w=mul(width,(.044+boost*.012)*(visor?1-f*.68:1));
+          const c=mul(hot,(.76+.24*cos(phase*2))*intensity);
+          ribbon(prev,p,prevWidth,w,prevColor,c);
+          ribbon(prev,p,mul(prevWidth,4.35),mul(w,4.35),mul(tint,.29),mul(tint,.29));
+          prev=p;prevWidth=w;prevColor=c;
+        }
+        if(brake>.14||motor[1]>.85){
+          for(let j=0;j<6;j++){
+            const drift=(t*3.4+j/6)%1,k=sin(7*j);
+            const start=point(1.23+drift*.68,k*.39,-drift*1.6);
+            streak(start,point(1.42+drift*.85,k*.53,-.57-drift*1.6),.031,vec(1,.46,.045));
           }
         }
       }

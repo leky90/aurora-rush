@@ -118,6 +118,7 @@
     }
     release(){
       this.thrust=false;this.brake=0;this.roll=0;this.spread=0;this.launch=false;
+      this.liftL=this.liftR=0;
       this.commandSince=null;this.pendingSide=0;
       this.aim.x=this.aim.y=0;
     }
@@ -228,6 +229,8 @@
       }
       this.seen=now;
       const [left,right]=this.offsets;
+      this.liftL=dead(-left.y/23,.10);
+      this.liftR=dead(-right.y/23,.10);
       // Moderate tilt steers as before. With a steep bank, use the lateral
       // midpoint alone to place the ship precisely inside a narrow slot.
       const diff=right.y-left.y;

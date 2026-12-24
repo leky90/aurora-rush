@@ -7,8 +7,8 @@
   <meta name="description" content="Aurora Rush · Đua phi thuyền trong hẻm núi, rừng và đường hầm. Lái bằng hai tay, phím hoặc cảm ứng.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob:; connect-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Aurora Rush · Đua phi thuyền</title>
-  <link rel="icon" href="mark.svg?v=26a9cee38fe7">
-  <link rel="stylesheet" href="style.css?v=26a9cee38fe7">
+  <link rel="icon" href="mark.svg?v=c6ddedcf2ab8">
+  <link rel="stylesheet" href="style.css?v=c6ddedcf2ab8">
 </head>
 <body data-mode="home">
   <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -45,7 +45,7 @@
     </svg>
     <header>
       <h1 class="logo" aria-label="Aurora Rush">
-        <img src="mark.svg?v=26a9cee38fe7" alt="">
+        <img src="mark.svg?v=c6ddedcf2ab8" alt="">
         <svg viewBox="0 0 273 27" aria-hidden="true">
           <g fill-rule="evenodd" transform="translate(6 1) skewX(-13)">
             <path fill="white" d="M0 24 11 0h9l11 24h-8l-2-5H10l2-5h7l-4-9-8 19zM31 0h7v15q0 3 3 3h7q3 0 3-3V0h7v16q0 8-8 8H39q-8 0-8-8zm31 0h20q7 0 7 6v4q0 5-6 6l7 8h-9l-9-11h8q2 0 2-2V8q0-2-2-2H69v18h-7zm37 0h13q8 0 8 8v8q0 8-8 8H99q-8 0-8-8V8q0-8 8-8zm2 6q-3 0-3 3v6q0 3 3 3h9q3 0 3-3V9q0-3-3-3zm23-6h20q7 0 7 6v4q0 5-6 6l7 8h-9l-9-11h8q2 0 2-2V8q0-2-2-2h-11v18h-7zm28 24 11-24h9l11 24h-8l-2-5h-11l2-5h7l-4-9-8 19z"/>
@@ -111,6 +111,10 @@
           <div class="sideTitle"><span>Tay trái</span><b id="gestureLeft"></b><i id="heightLeft"></i><em id="matchLeft"></em></div>
           <div class="instruction"><span id="expectedLeft">Sắp làm</span><b id="needLeft"></b></div>
           <div class="detected"><span>Đang nhận</span><b id="seenLeft"></b></div>
+          <div class="motor" aria-label="Động cơ trái">
+            <div><span>Lực đẩy</span><b id="powerLeft">68%</b><i><u id="barLeft"></u></i></div>
+            <div><span>Nhiệt</span><b id="heatLeft">0%</b><i><u id="tempLeft"></u></i></div>
+          </div>
         </div>
       </section>
       <section class="grip" id="compareRight" aria-label="Tay phải">
@@ -119,6 +123,10 @@
           <div class="sideTitle"><span>Tay phải</span><b id="gestureRight"></b><i id="heightRight"></i><em id="matchRight"></em></div>
           <div class="instruction"><span id="expectedRight">Sắp làm</span><b id="needRight"></b></div>
           <div class="detected"><span>Đang nhận</span><b id="seenRight"></b></div>
+          <div class="motor" aria-label="Động cơ phải">
+            <div><span>Lực đẩy</span><b id="powerRight">68%</b><i><u id="barRight"></u></i></div>
+            <div><span>Nhiệt</span><b id="heatRight">0%</b><i><u id="tempRight"></u></i></div>
+          </div>
         </div>
       </section>
     </div>
@@ -227,7 +235,8 @@
       <div class="row"><kbd>Esc</kbd><b>Tạm dừng / tiếp tục</b></div>
       <p><b>Luyện tập</b> · Nhấn T để chọn đoạn, R để tập lại, N để sang đoạn kế tiếp. Dùng − và + để chỉnh tốc độ cơ bản. Cử chỉ từng tay hiện trên bàn điều khiển, kể cả khi ẩn hình camera.</p>
       <p><b>Trong bài tập</b> · Mỗi tay có hướng dẫn ở bên tương ứng. “Sắp làm” báo trước tư thế tiếp theo. Thực hiện khi chuyển sang “Cần làm”. Dấu ✓ là khớp, ! là cần chỉnh, — là chưa có tín hiệu. ↑ hoặc ↓ là nghiêng nhẹ, ↑↑ hoặc ↓↓ là nâng cao hoặc hạ thấp.</p>
-      <p><b>Lái bằng hai tay</b> · Nghiêng nhẹ như xoay vô-lăng để rẽ. Nâng hoặc hạ cả hai tay để đổi độ cao. Nắm một tay để phanh bên đó, nắm cả hai để tăng tốc. Mở tay để nhả. Bạn có thể thử ngay ở màn hình chờ.</p>
+      <p><b>ÉN-02 · Hai động cơ</b> · Tay trái lái động cơ trái, tay phải lái động cơ phải. Nắm một tay để phanh và siết cua về bên đó. Nâng hoặc hạ cả hai tay để đổi độ cao. Nghiêng hai tay như xoay vô-lăng để rẽ.</p>
+      <p><b>Tăng tốc</b> · Nắm cả hai tay hoặc giữ Space. Xòe tay để hạ nhiệt trước khi chạm 100%. Nếu quá nóng, tàu vẫn lái và phanh được. Khi cả hai bên xuống 38% hoặc thấp hơn, tăng tốc sẽ hoạt động lại nếu còn năng lượng.</p>
       <p><b>Khe tím</b> · Đưa một tay lên cao, tay kia xuống thấp để dựng cánh. Dịch cả hai tay sang bên để căn khe. Lọt giữa hai trụ sẽ nạp năng lượng và tăng tốc ngắn. Bạn cũng có thể bay vòng ngoài.</p>
       <p><b>Cua chữ S</b> · Phanh phía trong khi mũi tên vàng còn cách dưới 165 m để thu hồi năng lượng. Nhả phanh khi qua đỉnh cua.</p>
       <p><b>Camera trễ hình</b> · Tàu giữ vị trí khi hình cũ quá 0,2 giây. Giữ hai tay trong khung để tự tiếp tục khi có hai hình rõ liên tiếp. Sau 1,6 giây chờ, camera tự tắt.</p>
@@ -267,24 +276,24 @@
       <button class="link" id="home">Về màn hình chính</button>
     </section>
   </dialog>
-  <script src="src/flight.js?v=26a9cee38fe7"></script>
-  <script src="src/training.js?v=26a9cee38fe7"></script>
-  <script src="src/shaders.js?v=26a9cee38fe7"></script>
-  <script src="src/geometry.js?v=26a9cee38fe7"></script>
-  <script src="src/world.js?v=26a9cee38fe7"></script>
-  <script src="src/cockpit.js?v=26a9cee38fe7"></script>
-  <script src="src/chunks.js?v=26a9cee38fe7"></script>
-  <script src="src/stream.js?v=26a9cee38fe7"></script>
-  <script src="src/visibility.js?v=26a9cee38fe7"></script>
-  <script src="src/timing.js?v=26a9cee38fe7"></script>
-  <script src="src/render.js?v=26a9cee38fe7"></script>
-  <script src="src/race-loop.js?v=26a9cee38fe7"></script>
-  <script src="src/pipeline.js?v=26a9cee38fe7"></script>
-  <script src="src/hand.js?v=26a9cee38fe7"></script>
-  <script src="src/audio.js?v=26a9cee38fe7"></script>
-  <script src="src/console.js?v=26a9cee38fe7"></script>
-  <script src="src/guidance.js?v=26a9cee38fe7"></script>
-  <script src="src/coach.js?v=26a9cee38fe7"></script>
-  <script src="src/main.js?v=26a9cee38fe7"></script>
+  <script src="src/flight.js?v=c6ddedcf2ab8"></script>
+  <script src="src/training.js?v=c6ddedcf2ab8"></script>
+  <script src="src/shaders.js?v=c6ddedcf2ab8"></script>
+  <script src="src/geometry.js?v=c6ddedcf2ab8"></script>
+  <script src="src/world.js?v=c6ddedcf2ab8"></script>
+  <script src="src/cockpit.js?v=c6ddedcf2ab8"></script>
+  <script src="src/chunks.js?v=c6ddedcf2ab8"></script>
+  <script src="src/stream.js?v=c6ddedcf2ab8"></script>
+  <script src="src/visibility.js?v=c6ddedcf2ab8"></script>
+  <script src="src/timing.js?v=c6ddedcf2ab8"></script>
+  <script src="src/render.js?v=c6ddedcf2ab8"></script>
+  <script src="src/race-loop.js?v=c6ddedcf2ab8"></script>
+  <script src="src/pipeline.js?v=c6ddedcf2ab8"></script>
+  <script src="src/hand.js?v=c6ddedcf2ab8"></script>
+  <script src="src/audio.js?v=c6ddedcf2ab8"></script>
+  <script src="src/console.js?v=c6ddedcf2ab8"></script>
+  <script src="src/guidance.js?v=c6ddedcf2ab8"></script>
+  <script src="src/coach.js?v=c6ddedcf2ab8"></script>
+  <script src="src/main.js?v=c6ddedcf2ab8"></script>
 </body>
 </html>

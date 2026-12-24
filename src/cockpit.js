@@ -18,6 +18,38 @@
     return {eye,axes,pitch,roll,fov};
   }
 
+  // The pivot is the rear face of each drive. Project the same articulated
+  // assembly into camera space for the visor, leaving the sight line clear.
+  function motorMount(r,side,time,calm,base,basis,visor){
+    const left=side<0;
+    const power=left?r.powerL:r.powerR,heat=left?r.heatL:r.heatR;
+    const phase=left?r.phaseL:r.phaseR,lift=left?r.liftL:r.liftR;
+    const brake=clamp((R.CRUISE-power)/(R.CRUISE-R.BRAKED));
+    const boost=clamp((power-R.CRUISE)/(1-R.CRUISE));
+    const jitter=calm?0:sin(time*36+side*2)*(.011+.013*boost+.045*r.damage);
+    const y=lift*.39+jitter+.12*brake;
+    const z=boost*.23-brake*.34;
+    const flex=calm?0:sin(time*3.8+side)*.021;
+    let mount=[side*(4.03+flex),-.32+y,5.7+z],scale=1;
+    if(visor){
+      const [fx,fy]=visor;
+      // Preserve lateral clearance on phones, avoid cutting off the lower
+      // shrouds on ultrawide displays. FOV changes still convey acceleration.
+      const depth=clamp(5.88*fx,4.8,9.6);
+      scale=clamp(.84*depth/(5.88*fx),.61,1.38);
+      mount=[side*((depth/fx)*.686+flex),-.238*depth/fy+y,depth+z];
+    }
+    const joint=transform(side*(.065-.073*brake),.055+lift*.073+brake*.044,
+      side*(.093+brake*.12)+jitter*.47,scale);
+    const model=[];
+    for(let i=0;i<9;i+=3){
+      const sign=i===0?side:1;
+      for(let j=0;j<3;j++)model.push(sign*(basis[j]*joint[i]+basis[j+3]*joint[i+1]+basis[j+6]*joint[i+2]));
+    }
+    return {side,model,origin:plus(base,turn(basis,mount)),power,brake,boost,
+      motor:[power,r.cooling?1:heat,phase]};
+  }
+
   // Cabin space, in metres relative to the pilot. Depth varies across each
   // facet, from the near instrument binnacle to the far canopy arches.
   function buildCockpit(aspect){
@@ -91,5 +123,5 @@
     }
     return mesh;
   }
-  Object.assign(R,{pilotCamera,buildCockpit});
+  Object.assign(R,{pilotCamera,buildCockpit,motorMount});
 })(Rush);

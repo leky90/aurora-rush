@@ -17,6 +17,9 @@ globalThis.Rush = {};
     };
   }
   const HAND_TTL=200; // maximum age of a paired input sample in milliseconds
+  // Normalized shaft power. A closed brake shutter reduces one side only.
+  const CRUISE=.68, BRAKED=.18, COOL_AT=.38;
+  const motorFields=['powerL','powerR','liftL','liftR','heatL','heatR','phaseL','phaseR'];
   const LENGTH = 18600, START_FOREST = 6400, START_TUNNEL = 12800, EXIT = 17400;
   const stages = ['Hẻm Đá Đỏ', 'Rừng Ngọc Bích', 'Đường hầm Ion', 'Cổng bình minh'];
   const stageAt = z => z < START_FOREST ? 0 : z < START_TUNNEL ? 1 : z < EXIT ? 2 : 3;
@@ -92,6 +95,7 @@ globalThis.Rush = {};
         time: 0, rank: 4, hits: 0, next: 0, streak: 0, obstacle: 0, stage: course.stage??stageAt(course.start), done: false,
         bank: 0, damage: 0, invuln: 0, pulse: 0, peak: 0, wall: false, crashes: 0,
         brake:0,slip:0,corner:0,edge:0,threads:0,surge:0,turnIndex:0,goodTurns:0,brakeTime:0,
+        powerL:CRUISE,powerR:CRUISE,liftL:0,liftR:0,heatL:0,heatR:0,phaseL:0,phaseR:0,cooling:false,
         rivals: training?[]:[943, 984, 1026].map((pace, i) => ({
           z: [31, 54, 78][i], x: [-14, 16, -5][i], y: [7, 10, 7][i], pace, bank: 0, speed: 0, id: i
         }))
@@ -108,27 +112,57 @@ globalThis.Rush = {};
       this.crashes++;
       this.emit('hit', side);
     }
+    updateEngines(dt,input,preview=false){
+      const side=sign(input.brake||0);
+      if(!preview&&side!==this.brake&&side)this.emit('brake',side);
+      this.brake=side;
+      if(!input.thrust||this.charge>18)this.locked=false;
+      else if(this.charge<=0)this.locked=true;
+      const request=!side&&!!input.thrust&&!this.locked&&this.charge>0;
+      let burn=request&&!this.cooling;
+      const trim=input.roll||0,vertical=input.dy||input.aim?.y||0;
+      // Articulated nozzles follow their own palm. Keys use the same range.
+      this.liftL=follow(this.liftL,clamp(input.liftL??vertical+trim,-1,1),18,dt);
+      this.liftR=follow(this.liftR,clamp(input.liftR??vertical-trim,-1,1),18,dt);
+      if(!preview){
+        // Deflection under high thrust creates a little extra heat. Cutting
+        // a turbine cools its own jacket faster. The pair shares one trip.
+        this.heatL=clamp(this.heatL+dt*(burn?.28+.04*abs(this.liftL):side<0?-.68:-.40));
+        this.heatR=clamp(this.heatR+dt*(burn?.28+.04*abs(this.liftR):side>0?-.68:-.40));
+        const hottest=max(this.heatL,this.heatR);
+        if(!this.cooling&&hottest>=1){
+          this.cooling=true;burn=false;this.emit('overheat');
+        }else if(this.cooling&&hottest<=COOL_AT){
+          this.cooling=false;this.emit('cooled');
+        }
+        if(burn!==this.boosting)this.emit(burn?'burn':'coast');
+        this.charge=clamp(this.charge+(burn?-24:2.2)*dt,0,100);
+        if(!this.charge)this.locked=true;
+      }
+      this.boosting=burn;
+      const target=burn?1:CRUISE;
+      this.powerL=follow(this.powerL,side<0?BRAKED:target,side<0?22:10,dt);
+      this.powerR=follow(this.powerR,side>0?BRAKED:target,side>0?22:10,dt);
+      this.phaseL+=dt*(.38+this.powerL*2.82);
+      this.phaseR+=dt*(.38+this.powerR*2.82);
+      const mean=(this.powerL+this.powerR)*.5;
+      this.boost=clamp((mean-CRUISE)/(1-CRUISE));
+    }
     step(dt, input) {
       if (this.done || dt <= 0) return;
-      const {dx=0,dy=0,aim,thrust,roll=0,brake=0}=input;
+      const {dx=0,dy=0,aim,roll=0}=input;
       const {obstacles,hairpins,gates,end}=this.course;
       const p=obstacles[this.obstacle],turn=hairpins[this.turnIndex];
       this.invuln=max(0,this.invuln-dt);
       this.damage*=exp(-4*dt);
       this.pulse*=exp(-3.5*dt);
       this.surge=max(0,this.surge-dt);
-      const side=sign(brake);
-      if(side!==this.brake&&side)this.emit('brake',side);
-      this.brake=side;
-      if (!thrust || this.charge > 18) this.locked = false;
-      const burning = !side && !!thrust && !this.locked && this.charge > 0;
-      if (burning !== this.boosting) this.emit(burning ? 'burn' : 'coast');
-      this.boosting = burning;
-      this.boost = follow(this.boost, +burning, burning ? 8 : 5, dt);
-      this.charge = clamp(this.charge + (burning ? -24 : 2.2) * dt, 0, 100);
-      if (!this.charge) this.locked = true;
+      this.updateEngines(dt,input);
+      const side=this.brake;
+      const yaw=clamp((this.powerL-this.powerR)/(CRUISE-BRAKED),-1,1);
+      const drag=clamp((2*CRUISE-this.powerL-this.powerR)/(CRUISE-BRAKED));
       const cruise = this.training?this.pace:969 + min(3, this.streak) * 16 + 10 * sin(this.time * 1.4);
-      const target=(side?cruise*.84:cruise+this.boost*227+102*smooth(0,.72,this.surge))*(this.wall?.68:1);
+      const target=(cruise*(1-.16*drag)+this.boost*227+(side?0:102*smooth(0,.72,this.surge)))*(this.wall?.68:1);
       this.speed=follow(this.speed,target,this.damage>.22?.9:side?4.1:this.surge>0?2.8:1.55,dt);
       this.peak=max(this.peak,this.speed);
       const dz=min(end-this.z,this.speed*dt/3.6);
@@ -140,8 +174,10 @@ globalThis.Rush = {};
       if(edge&&edge!==this.edge)this.emit('edge',edge);
       this.edge=edge;
       this.corner=bend(this.z+20);
-      const manual=clamp(roll,-1,1);
-      const assisted=clamp(-this.vx*.0105-this.corner*.46-side*.41,-.98,.98);
+      const articulated=input.liftL!=null&&input.liftR!=null;
+      const trim=(this.liftL-this.liftR)*.58;
+      const manual=clamp(articulated?mix(roll,trim,.28):roll,-1,1);
+      const assisted=clamp(-this.vx*.0105-this.corner*.46-yaw*.41,-.98,.98);
       const angle=edge?-edge*PI/2:clamp(assisted*(1-abs(manual)) - manual*PI/2,-1.37,1.37);
       this.bank=follow(this.bank,angle,edge?12:8,dt);
       if(abs(angle-this.bank)<.003)this.bank=angle;
@@ -151,11 +187,13 @@ globalThis.Rush = {};
       const outward=-this.corner*(this.speed/1000)**2*17*grip;
       this.slip=follow(this.slip,outward,side?11:5.8,dt);
       const steering=aim?clamp((aim.x*31-this.x)*.14,-1,1):dx;
-      const climb=aim?clamp((10+aim.y*8-this.y)*.24,-1,1):dy;
+      const lift=(this.liftL+this.liftR)*.5;
+      const height=articulated?mix(aim?.y??lift,lift,.24):aim?.y;
+      const climb=aim?clamp((10+height*8-this.y)*.24,-1,1):dy||(articulated?lift:0);
       // At low practice speeds the same 165 m braking window lasts longer.
       // Scale the asymmetric impulse per metre so a full hold stays controllable.
       const yawScale=this.training?min(1,this.pace/970):1;
-      let lateral=steering*(side?51:45)+this.slip+side*11*yawScale;
+      let lateral=steering*(side?51:45)+this.slip+yaw*11*yawScale;
       // Stabilise only an already aligned pilot in the final approach.
       if(p?.slot&&p.z-this.z<195&&abs(this.x-p.x)<7&&abs(this.bank)>1.15){
         const assist=smooth(1.15,1.45,abs(this.bank))*(1-smooth(4,7,abs(this.x-p.x)));
@@ -243,6 +281,6 @@ globalThis.Rush = {};
       this.rank = rank;
     }
   }
-  Object.assign(R, { HAND_TTL, clamp, mix, smooth, follow, random, LENGTH, raceCourse, trainingPace, gates, obstacles, slots, zigzags, hairpins,
+  Object.assign(R, { HAND_TTL, motorFields, CRUISE, BRAKED, COOL_AT, clamp, mix, smooth, follow, random, LENGTH, raceCourse, trainingPace, gates, obstacles, slots, zigzags, hairpins,
     hull, clearance, bend, center, slope, stages, stageAt, forest, underground, START_FOREST, START_TUNNEL, EXIT, Race, formatTime });
 })(Rush);

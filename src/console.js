@@ -17,17 +17,26 @@
         return {layer,key:''};
       });
       this.last=0;
-      this.lastPose='';
+      this.lastPose=null;
     }
     paint(t,x,y,hands,burn,rest=false,brake=0,edge=0,lean=false){
-      // Under load reuse the complete canvas while the pilot holds still.
-      // A sensor/command change or finger animation always invalidates it.
-      if(lean&&!hands&&!rest){
-        const pose=[Math.round(x*90),Math.round(y*90),burn,brake,edge].join('/');
-        const atRest=this.curls.every((v,i)=>Math.abs(v-Number(!!burn||brake===(i?1:-1)))<.007);
-        if(this.lastPose===pose&&atRest&&t-this.last<.10)return;
+      // Cache only the glyph positions, never a camera frame. A new grip,
+      // a lost palm or a single-pixel motion always invalidates the cache.
+      if(!rest||hands){
+        let pose=(burn?1:0)+(edge+1)*2;
+        let still=true;
+        for(let i=0;i<2;i++){
+          const d=hands?.offsets[i];
+          const closed=hands?hands.closed[i]:burn||brake===(i?1:-1);
+          const lost=hands&&(!hands.points[i]||hands.points[i].reach===null);
+          still=still&&Math.abs(this.curls[i]-Number(!!closed))<.007;
+          const u=Math.round(d?clamp(d.x*1.2,-21,21):x*10);
+          const v=Math.round(d?clamp(d.y*1.25,-29,29):y*11);
+          pose=((pose*64+u+24)*64+v+32)*4+(lost?2:0)+(closed?1:0);
+        }
+        if(still&&pose===this.lastPose&&t-this.last<(lean?.10:.05))return;
         this.lastPose=pose;
-      }else this.lastPose='';
+      }else this.lastPose=null;
       const dt=clamp(t-this.last,0,.1);
       this.last=t;
       for(let i=0;i<2;i++){

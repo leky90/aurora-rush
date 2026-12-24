@@ -143,7 +143,7 @@ layout(location=2) in vec3 tint;
 layout(location=3) in float material;
 ${instances}
 uniform mat3 model;
-uniform vec3 origin;
+uniform vec3 origin,motor;
 ${camera}
 out vec3 vPos, vNormal, vTint;
 flat out int mat;
@@ -153,6 +153,23 @@ void main(){
   vNormal=instance?rotateInstance(normal/scaleSin.xyz):model*normal;
   vTint=instance?tint*colorMat.rgb:tint;
   mat=int(instance&&colorMat.w>0.?colorMat.w+.5:material+.5);
+  // Turbine vanes rotate in local space. Calculate the lamp tint at the
+  // vertices so neither the landscape nor the post pass pay per pixel.
+  if(mat==16){
+    float c=cos(motor.z),s=sin(motor.z);
+    mat2 spin=mat2(c,s,-s,c);
+    vPos=model*vec3(spin*pos.xy,pos.z)+origin;
+    vNormal=model*vec3(spin*normal.xy,normal.z);
+    mat=5;
+  }else if(mat==14 || mat==15){
+    float heat=smoothstep(.66,1.,motor.y);
+    float braking=1.-smoothstep(.22,.61,motor.x);
+    vec3 glow=mix(vec3(.025,.94,1.),vec3(.52,.74,1.),smoothstep(.72,.99,motor.x));
+    glow=mix(glow,vec3(1.,.39,.022),braking);
+    glow=mix(glow,vec3(1.,.09,.021),heat);
+    vTint=glow*(mat==15?.89:1.03+motor.x*.46);
+    mat=4;
+  }
   if(instance&&mat==13){
     // Only distant pine silhouettes use the camera-facing mesh.
     vec3 d=eye-offsetCos.xyz;
@@ -294,7 +311,7 @@ ${shadows}
 uniform sampler2D reflectionMap;
 uniform vec2 reflectionRegion;
 ${regionSampling}
-uniform vec3 ship;
+uniform vec3 ship,portDrive,starboardDrive;
 out vec4 frag;
 void main(){
   vec2 uv=gl_FragCoord.xy/viewport;
@@ -306,8 +323,21 @@ void main(){
   a.y+=time*1.15;
   float chop=noise(a)*.44+noise(a*2.79-time*.55)*.18+noise(.45*a)*.38;
   vec2 ripple=vec2(chop-.49,noise(a*1.5+.34)-.5);
-  float shadow=1.-smoothstep(.0,1.,length((p.xz-ship.xz+vec2(1.8,.0))*vec2(.114,.149)));
-  float wake=exp(-.12*abs(p.x-ship.x))*(1.-smoothstep(.0,15.,abs(p.z-ship.z+4.)));
+  vec2 local=p.xz-ship.xz;
+  vec2 hull=local+vec2(1.8,.0);
+  float shadow=1.-smoothstep(.0,1.,length(hull*vec2(.114,.149)));
+  float wake=exp(-.12*abs(local.x))*(1.-smoothstep(.0,15.,abs(local.y+4.)));
+  if(abs(local.y)<24.&&abs(local.x)<17.){
+    // Track each drive in world space, including a banked fly-by.
+    for(int i=0;i<2;i++){
+      vec3 jet=(i==0?portDrive:starboardDrive);
+      vec2 rail=p.xz-jet.xz;
+      shadow=max(shadow,.77*(1.-smoothstep(.2,1.,length((rail+vec2(1.8,-1.1))*vec2(.38,.22)))));
+      float spray=(1.-smoothstep(.22,1.66,abs(rail.x)))*(1.-smoothstep(1.,19.,abs(rail.y+6.)));
+      wake+=spray*speed*(1.-smoothstep(5.,17.,jet.y))*(1.+chop);
+    }
+    wake=min(2.,wake);
+  }
   vec2 coord=uv+(ripple*(.057+wake*.084)) / (1.+dist*.016);
   vec3 ref=texture(reflectionMap,viewportUV(coord,reflectionRegion,1./vec2(textureSize(reflectionMap,0)))).rgb;
   vec3 base=mix(vec3(.013,.335,.397),vec3(.012,.362,.335),grove);

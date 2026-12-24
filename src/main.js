@@ -7,7 +7,7 @@
   const hold=new R.HandHold();
   let requiresHands=false,cameraFromPause=false;
   const initialView=new URLSearchParams(location.search).get('view');
-  let cockpit=initialView==='cockpit';
+  let cockpit=initialView!=='chase';
   const race=new R.Race(event);
   const simulation=new R.FlightClock(race),stats=new R.FrameStats();
   // A separate presentation pose lets the pilot check gestures before the
@@ -19,6 +19,27 @@
   const touchInput=matchMedia('(pointer:coarse)');
   let brakeTouch=0;
   const cells=Array.from({length:24},()=>$('cells').appendChild(document.createElement('i')));
+  const motorHUD=['Left','Right'].map(side=>({
+    panel:$('compare'+side),power:$('power'+side),bar:$('bar'+side),
+    heat:$('heat'+side),temp:$('temp'+side)
+  }));
+  function showMotor(index,pose){
+    const hud=motorHUD[index],power=index?pose.powerR:pose.powerL,heat=index?pose.heatR:pose.heatL;
+    const force=hold.frozen?null:Math.round(100*power),temp=Math.floor(heat*100);
+    if(force!==hud.force){
+      hud.force=force;
+      hud.power.textContent=force===null?'—':force+'%';
+      hud.bar.style.transform='scaleX('+(force/100)+')';
+      hud.panel.classList.toggle('cut',force!==null&&power<.55);
+    }
+    if(temp!==hud.degrees||pose.cooling!==hud.cooling){
+      hud.degrees=temp;hud.cooling=pose.cooling;
+      hud.heat.textContent=temp+'%';
+      hud.temp.style.transform='scaleX('+(temp/100)+')';
+      hud.panel.classList.toggle('warm',temp>=72);
+      hud.panel.classList.toggle('hot',pose.cooling||temp>=92);
+    }
+  }
   let lastRender=0,spreadSince=null,openingCamera=false,cameraFromTraining=false;
   let renderer,mode='home',page='',camStep=0,drag=null,boostPointer=null,rollPointer=null;
   let clock=0,bannerTime=0,count=0,lastCount=0,previous=0,lastPaint=-100,previousStage=-1;
@@ -29,6 +50,8 @@
   }
   function event(name,side){
     synth.event(name,side);
+    if(name==='overheat')inform('Quá nhiệt · Đang làm mát',1.45);
+    if(name==='cooled')inform('Động cơ đã nguội',.75);
     if(race.training)return;
     if(name==='gate')inform(race.streak>1?'Chuỗi ×'+race.streak+'  ·  Nạp năng lượng':'Nạp năng lượng',.78);
     if(name==='zone')inform(stages[race.stage],1.55);
@@ -469,15 +492,14 @@
     const roll=keys.has('ShiftLeft')||keys.has('ShiftRight')||rollPointer!==null
       ?race.edge||dx||brake||1:hand.roll;
     const pose=race.training?R.poseSnapshot(hand):null;
-    return {dx,dy,aim,thrust,brake,roll,pose};
+    const palms=hand.usable&&rollPointer===null&&!keys.has('ShiftLeft')&&!keys.has('ShiftRight')&&!dy;
+    return {dx,dy,aim,thrust,brake,roll,pose,liftL:palms?hand.liftL:undefined,liftR:palms?hand.liftR:undefined};
   }
   function rehearse(dt){
-    const {brake,roll,thrust,aim,dx}=controls();
+    const input=controls(),{brake,roll,aim,dx}=input;
     const s=previewShip;
     s.edge=Math.abs(roll)>=.97?Math.sign(roll):0;
-    s.brake=brake;
-    s.boosting=thrust&&!brake;
-    s.boost=R.follow(s.boost,+s.boosting,8,dt);
+    s.updateEngines(dt,input,true);
     const target=s.edge?-s.edge*Math.PI/2:clamp(-roll*1.26-.36*brake-.42*(aim?.x??dx),-1.35,1.35);
     s.bank=R.follow(s.bank,target,10,dt);
     const angle=Math.round(Math.abs(s.bank)*180/Math.PI);
@@ -495,7 +517,7 @@
     $('wings').setAttribute('transform','rotate('+(-degrees)+' 22 22)');
     if(cockpit)$('horizon').setAttribute('transform','rotate('+(degrees*(calm?.20:1))+')');
     setText('degrees',Math.round(Math.abs(degrees))+'°');
-    const title=hold.frozen?'Tạm dừng':brake?(brake<0?'Phanh trái':'Phanh phải'):surge>0?'Bứt tốc':edge?'Dựng cánh':boosting?'Tăng tốc':'';
+    const title=hold.frozen?'Tạm dừng':brake?(brake<0?'Phanh trái':'Phanh phải'):race.cooling?'Làm mát':race.locked?'Đang nạp':surge>0?'Bứt tốc':edge?'Dựng cánh':boosting?'Tăng tốc':'';
     setText('maneuver',title);
     $('attitude').classList.toggle('tilted',Math.abs(degrees)>70);
     $('attitude').classList.toggle('braking',!hold.frozen&&!!brake);
@@ -554,6 +576,8 @@
       setText('charge',Math.round(charge)+'%');
     }
     setText('powerLabel',boosting?'Tăng tốc':'Năng lượng');
+    body.classList.toggle('cooling',pose.cooling);
+    showMotor(0,pose);showMotor(1,pose);
     body.classList.toggle('burning',boosting);
     const lit=Math.round(charge*.24);
     if(lit!==litCells){

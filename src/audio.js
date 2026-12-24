@@ -28,7 +28,7 @@
         const low=c.createBiquadFilter();low.frequency.value=3100;
         bus.connect(send).connect(echo).connect(low).connect(out);
         low.connect(feedback).connect(echo);
-        this.engine=c.createGain();this.engine.gain.value=0;this.engine.connect(bus);
+        this.engine=c.createGain();this.engine.gain.value=0;
         const noise=this.noise=c.createBuffer(2,c.sampleRate*2,c.sampleRate);
         const rng=random(45);
         for(let i=0;i<2;i++){
@@ -51,9 +51,15 @@
           wind.connect(band).connect(gain).connect(this.engine);wind.start(0,rng()*1.9);
           return {wind,band,gain,hz,amp};
         });
-        this.pan=c.createStereoPanner();
-        this.engine.disconnect();
-        this.engine.connect(this.pan).connect(bus);
+        // Reuse the existing turbine and wind layers. Two fixed output
+        // strips let a shutter close on one side without muting the other.
+        this.drives=[-1,1].map(side=>{
+          const pan=c.createStereoPanner(),trim=c.createGain(),filter=c.createBiquadFilter();
+          pan.pan.value=side*.76;trim.gain.value=.43;
+          filter.type='lowpass';filter.frequency.value=8000;filter.Q.value=-3;
+          this.engine.connect(filter).connect(trim).connect(pan).connect(bus);
+          return {side,pan,trim,filter};
+        });
       }
       if(this.ctx.state==='suspended'&&this.ctx.resume)this.ctx.resume().catch(()=>{});
     }
@@ -153,13 +159,22 @@
       smooth(this.engine.gain,live?.43+.51*v+.19*b:0,.104);
       if(!live||!this.enabled)return;
       const pitch=36+v*49+21*b+race.surge*8-Math.abs(race.brake)*7+Math.sin(now*2.5)*1.05+Math.abs(race.vx)*.063;
-      for(const {osc,ratio} of this.layers)smooth(osc.frequency,pitch*ratio);
+      for(let i=0;i<this.layers.length;i++){
+        const {osc,ratio}=this.layers[i],power=i%2?race.powerR:race.powerL;
+        smooth(osc.frequency,pitch*ratio*(1+.32*(power-R.CRUISE)));
+      }
       for(const {band,gain,hz,amp,wind} of this.air){
         smooth(band.frequency,hz*(.53+v*.65+b*.57));
         smooth(gain.gain,amp*(.4+v*.65+b*.47));
         smooth(wind.playbackRate,.66+.47*v+.32*b);
       }
-      smooth(this.pan.pan,-race.vx/215-race.brake*.18);
+      for(const {side,trim,filter,pan} of this.drives){
+        const power=side<0?race.powerL:race.powerR;
+        const heat=side<0?race.heatL:race.heatR;
+        smooth(trim.gain,.065+power*.52,.041);
+        smooth(filter.frequency,540+power*power*14800+heat*900);
+        smooth(pan.pan,clamp(side*.76-race.vx/310,-1,1));
+      }
       smooth(this.send.gain,.079+underground(race.z)*.36,.15);
       if(this.music&&flying){
         if(this.nextBeat<now-.08)this.nextBeat=now+.02;

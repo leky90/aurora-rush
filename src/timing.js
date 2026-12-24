@@ -1,7 +1,7 @@
 'use strict';
 (function(R){
   const H=1/120;
-  const shipFields=['x','y','z','vx','vy','bank','boost','speed'];
+  const shipFields=['x','y','z','vx','vy','bank','boost','speed',...R.motorFields];
   const rivalFields=['x','y','z','bank'];
   function snapshot(target,source,fields){
     for(const name of fields)target[name]=source[name];
